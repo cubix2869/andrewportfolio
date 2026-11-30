@@ -18,9 +18,8 @@ const PW = 1.0;
 const PH = 0.34;
 const PIANO_STATION = STATION_IDS.indexOf('piano');
 // the belt circles the visitor's viewpoint at the piano stop, a little above eye level
-const RING_R = 3.7;
+const RING_R = 4.7; // one row: wide enough that every card has room
 const RING_UP = 0.0;
-const ROW_GAP = 0.44;
 const SPEED = 0.07; // radians per second
 
 const ease = (cur: number, to: number, k: number, dt: number) => cur + (to - cur) * (1 - Math.exp(-k * dt));
@@ -39,6 +38,11 @@ function plateTexture(piece: string | null) {
   const g = c.getContext('2d')! as CanvasRenderingContext2D & { letterSpacing?: string };
   const { sans, mono } = fonts();
   const pad = 60;
+  // the pale glass tint itself, baked in so each card is a single mesh
+  g.fillStyle = 'rgba(207,227,245,0.16)';
+  g.beginPath();
+  g.roundRect(3, 3, c.width - 6, c.height - 6, 26);
+  g.fill();
   // hairline frame and a faint top sheen, like the edge of a glass pane
   const sheen = g.createLinearGradient(0, 0, 0, c.height);
   sheen.addColorStop(0, 'rgba(255,255,255,0.10)');
@@ -139,7 +143,7 @@ const playShape = (() => {
 const FIRST = Math.max(0, REPERTOIRE.findIndex((p) => p.endsWith('Op. 10 No. 1')));
 // one slot right of dead ahead, which is where the open view beside the piano panel sits
 const START = Math.PI - (FIRST / REPERTOIRE.length) * Math.PI * 2 - 0.39;
-const belt = { angle: START, hovering: 0, vel: 0, drag: false, x: 0, moved: 0 };
+const belt = { lift: 0, angle: START, hovering: 0, vel: 0, drag: false, x: 0, moved: 0 };
 
 interface PlateProps {
   piece: string | null;
@@ -158,13 +162,12 @@ function Plate({ piece, slot, count, playing, center, visible }: PlateProps) {
   const outer = useRef<THREE.Group>(null);
   const inner = useRef<THREE.Group>(null);
   const label = useRef<THREE.MeshBasicMaterial>(null);
-  const glass = useRef<THREE.MeshPhysicalMaterial>(null);
   const dot = useRef<THREE.MeshBasicMaterial>(null);
   const hover = useRef(false);
   const press = useRef(0);
   const reduced = useReducedMotion();
   const eye = useMemo(() => new THREE.Vector3(), []);
-  const glassBase = useRef(0.16);
+  const glassBase = useRef(0.82);
 
   useFrame(({ clock }, dt) => {
     const g = outer.current;
@@ -173,9 +176,8 @@ function Plate({ piece, slot, count, playing, center, visible }: PlateProps) {
     const a = belt.angle + (slot / count) * Math.PI * 2;
     // gentle wave along the belt so it reads as a moving band, not a fixed ring
     const wave = reduced ? 0 : Math.sin(a * 3 + clock.elapsedTime * 0.4) * 0.05;
-    // two tiers: neighbours alternate rows, so a long list fits around the ring without overlapping
-    const row = slot % 2 ? -ROW_GAP : 0;
-    g.position.set(center.x + Math.sin(a) * RING_R, center.y + RING_UP + row + wave, center.z + Math.cos(a) * RING_R);
+    // while you play the piano the belt lifts up and out of the way
+    g.position.set(center.x + Math.sin(a) * RING_R, center.y + RING_UP + belt.lift * 1.1 + wave, center.z + Math.cos(a) * RING_R);
     eye.set(center.x, center.y + RING_UP * 0.35, center.z);
     g.lookAt(eye);
     const h = hover.current ? 1 : 0;
@@ -184,9 +186,8 @@ function Plate({ piece, slot, count, playing, center, visible }: PlateProps) {
     const s = ease(k.scale.x, (press.current ? 0.97 : 1) * (1 + h * 0.06), 18, dt);
     k.scale.setScalar(s);
     const v = visible.current;
-    if (label.current) label.current.opacity = v * (0.82 + h * 0.18);
-    glassBase.current = ease(glassBase.current, 0.16 + h * 0.1 + (on ? 0.12 : 0), 8, dt);
-    if (glass.current) glass.current.opacity = v * glassBase.current;
+    glassBase.current = ease(glassBase.current, 0.82 + h * 0.18 + (on ? 0.1 : 0), 8, dt);
+    if (label.current) label.current.opacity = v * Math.min(1, glassBase.current);
     if (dot.current) dot.current.opacity = v * (on ? 0.75 + Math.sin(clock.elapsedTime * 4) * 0.25 : 0.9);
     g.visible = v > 0.01;
   });
@@ -231,10 +232,6 @@ function Plate({ piece, slot, count, playing, center, visible }: PlateProps) {
             else playDemo(ex.id);
           }}
         >
-          <planeGeometry args={[PW, PH]} />
-          <meshPhysicalMaterial ref={glass} color="#cfe3f5" roughness={0.15} metalness={0.1} transparent opacity={0.16} depthWrite={false} side={THREE.DoubleSide} />
-        </mesh>
-        <mesh position={[0, 0, 0.003]} raycast={() => null}>
           <planeGeometry args={[PW, PH]} />
           <meshBasicMaterial ref={label} map={tex} transparent opacity={0.85} toneMapped={false} depthWrite={false} />
         </mesh>
@@ -365,7 +362,8 @@ export default function Repertoire() {
   useFrame((_, dt) => {
     const d = Math.abs(live.station - PIANO_STATION);
     // the belt fades in as you arrive at the piano and away as you leave
-    visible.current = ease(visible.current, Math.max(0, Math.min(1, 1 - (d - 0.3) / 0.35)), 6, dt);
+    belt.lift = ease(belt.lift, live.pianoZoom, 4, dt);
+    visible.current = ease(visible.current, Math.max(0, Math.min(1, 1 - (d - 0.3) / 0.35)) * (1 - 0.8 * belt.lift), 6, dt);
     // out of sight, the belt rewinds so every visit starts at the first piece, straight ahead
     if (visible.current < 0.01 && !belt.drag) {
       belt.angle = START;

@@ -32,6 +32,10 @@ export const usePrefs = create<Prefs>()(
       name: 'as-prefs-v2',
       storage: createJSONStorage(() => localStorage),
       partialize: (s) => ({ plainView: s.plainView }),
+      merge: (saved, current) => {
+        const v = (saved as { plainView?: unknown } | null)?.plainView;
+        return typeof v === 'boolean' ? { ...current, plainView: v } : current;
+      },
     },
   ),
 );

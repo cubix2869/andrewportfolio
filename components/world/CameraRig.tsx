@@ -83,6 +83,7 @@ export default function CameraRig() {
       const atPiano = Math.abs(live.station - PIANO) < 0.35 && now - live.playedAt.piano < LINGER.piano;
       pianoZoom.current += ((atPiano ? 1 : 0) - pianoZoom.current) * ease;
       const pz = pianoZoom.current;
+      live.pianoZoom = pz;
       if (pz > 0.001) {
         tmp.tgt.lerp(KEYS, pz * 0.6);
         tmp.pos.lerp(tmp.tgt, pz * 0.42);

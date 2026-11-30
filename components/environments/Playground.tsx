@@ -41,6 +41,15 @@ function pieceMats() {
   return pm;
 }
 
+/** The squares of one colour, in a fixed order (index = instance id). */
+const SQUARES: Record<'l' | 'd', Square[]> = { l: [], d: [] };
+for (let i = 0; i < 64; i++) {
+  const f = i % 8;
+  const r = Math.floor(i / 8);
+  SQUARES[(f + r) % 2 === 1 ? 'l' : 'd'].push((FILES[f] + (r + 1)) as Square);
+}
+const squaresOf = (lit: boolean) => SQUARES[lit ? 'l' : 'd'];
+
 /** Shared drag state between the board and the piece being dragged (board-local coordinates). */
 interface DragState {
   square: Square | null;
@@ -251,33 +260,43 @@ function ChessBoard() {
         <boxGeometry args={[SQ * 8 - 0.2, 0.2, SQ * 8 - 0.2]} />
       </mesh>
       <group ref={board}>
-        {Array.from({ length: 64 }, (_, i) => {
-          const f = i % 8;
-          const r = Math.floor(i / 8);
-          const sq = (FILES[f] + (r + 1)) as Square;
-          const [px, pz] = squarePos(sq);
-          const isLight = (f + r) % 2 === 1;
-          return (
-            <mesh
-              key={sq}
-              position={[px, 0, pz]}
-              rotation={[-Math.PI / 2, 0, 0]}
-              material={isLight ? light : dark}
-              onClick={click(sq)}
-              onPointerOver={(e) => {
-                e.stopPropagation();
-                document.body.style.cursor = 'pointer';
-                hoverIn('chess');
-              }}
-              onPointerOut={() => {
-                document.body.style.cursor = '';
-                hoverOut('chess');
-              }}
-            >
-              <planeGeometry args={[SQ, SQ]} />
-            </mesh>
-          );
-        })}
+        {/* the 64 squares as two instanced meshes (light and dark): two draw calls instead of 64 */}
+        {([false, true] as const).map((lit) => (
+          <instancedMesh
+            key={lit ? 'l' : 'd'}
+            args={[undefined, undefined, 32]}
+            material={lit ? light : dark}
+            ref={(m) => {
+              if (!m || m.userData.placed) return;
+              m.userData.placed = true;
+              const o = new THREE.Object3D();
+              squaresOf(lit).forEach((sq, k) => {
+                const [px, pz] = squarePos(sq);
+                o.position.set(px, 0, pz);
+                o.rotation.set(-Math.PI / 2, 0, 0);
+                o.updateMatrix();
+                m.setMatrixAt(k, o.matrix);
+              });
+              m.instanceMatrix.needsUpdate = true;
+              m.computeBoundingSphere();
+            }}
+            onClick={(e) => {
+              if (e.instanceId === undefined) return;
+              click(squaresOf(lit)[e.instanceId])(e);
+            }}
+            onPointerOver={(e) => {
+              e.stopPropagation();
+              document.body.style.cursor = 'pointer';
+              hoverIn('chess');
+            }}
+            onPointerOut={() => {
+              document.body.style.cursor = '';
+              hoverOut('chess');
+            }}
+          >
+            <planeGeometry args={[SQ, SQ]} />
+          </instancedMesh>
+        ))}
         <lineSegments geometry={gridGeo}>
           <lineBasicMaterial color="#36F3D6" transparent opacity={0.28} toneMapped={false} />
         </lineSegments>
@@ -355,7 +374,12 @@ interface Bar {
 function Piano() {
   const [x, y, z] = FOCUS.piano;
   const keys = pianoKeys();
-  const keyRefs = useRef<(THREE.Group | null)[]>([]);
+  const keyMeshes = useRef<(THREE.InstancedMesh | null)[]>([null, null]);
+  // key index lists per colour: instance id -> index into keys
+  const keyIdx = useMemo(() => [keys.map((k, i) => (k.black ? -1 : i)).filter((i) => i >= 0), keys.map((k, i) => (k.black ? i : -1)).filter((i) => i >= 0)], [keys]);
+  const slotOf = useMemo(() => keys.map((k, i) => keyIdx[k.black ? 1 : 0].indexOf(i)), [keys, keyIdx]);
+  const keyObj = useMemo(() => new THREE.Object3D(), []);
+  const keyInner = useMemo(() => new THREE.Matrix4(), []);
   // key action: each key pivots near its back end, bottoms out on the felt with a tiny rebound,
   // and springs back on release (angle and angular velocity per key)
   const action = useMemo(() => keys.map(() => ({ a: 0, v: 0 })), [keys]);
@@ -457,7 +481,7 @@ function Piano() {
     const steps = 4;
     const h = dt / steps;
     keys.forEach((k, i) => {
-      const m = keyRefs.current[i];
+      const m = keyMeshes.current[k.black ? 1 : 0];
       if (!m) return;
       const st = action[i];
       const down = pressed.has(k.midi);
@@ -483,8 +507,17 @@ function Piano() {
           if (st.v < 0) st.v *= -0.2;
         }
       }
-      m.rotation.x = st.a;
+      // pivot at the key's back end, then the key body sits ahead of the pivot
+      const len = k.black ? 0.5 : 0.82;
+      const backZ = k.black ? -0.4 : -0.41;
+      keyObj.position.set(keyX(k), k.black ? 0.07 : 0, backZ - 0.18);
+      keyObj.rotation.set(st.a, 0, 0);
+      keyObj.updateMatrix();
+      keyInner.makeTranslation(0, 0, 0.18 + len / 2);
+      keyObj.matrix.multiply(keyInner);
+      m.setMatrixAt(slotOf[i], keyObj.matrix);
     });
+    keyMeshes.current.forEach((m) => m && (m.instanceMatrix.needsUpdate = true));
     live.note.energy *= Math.exp(-dt * 2.5);
 
     // light bars: grow from the key while it's held, then float up and fade
@@ -595,24 +628,40 @@ function Piano() {
         <boxGeometry args={[whites * WHITE_W, 0.05, 0.03]} />
         <meshStandardMaterial color="#5a1420" roughness={1} />
       </mesh>
-      {keys.map((k, i) => {
-        const len = k.black ? 0.5 : 0.82;
-        const backZ = k.black ? -0.4 : -0.41;
+      {/* all 88 keys as two instanced meshes (white and black): two draw calls instead of 88 */}
+      {([false, true] as const).map((blk) => {
+        const ids = keyIdx[blk ? 1 : 0];
+        const lastId = { v: -1 };
         return (
-          <group key={k.midi} ref={(el) => void (keyRefs.current[i] = el)} position={[keyX(k), k.black ? 0.07 : 0, backZ - 0.18]}>
-            <mesh
-              position={[0, 0, 0.18 + len / 2]}
-              material={k.black ? mats().graphite : mats().ceramic}
-              onPointerDown={press(k.midi)}
-              onPointerOver={enter(k.midi)}
-              onPointerOut={() => {
-                document.body.style.cursor = '';
-                hoverOut('piano');
-              }}
-            >
-              <boxGeometry args={k.black ? [WHITE_W * 0.56, 0.08, len] : [WHITE_W * 0.94, 0.06, len]} />
-            </mesh>
-          </group>
+          <instancedMesh
+            key={blk ? 'b' : 'w'}
+            ref={(m) => void (keyMeshes.current[blk ? 1 : 0] = m)}
+            args={[undefined, undefined, ids.length]}
+            material={blk ? mats().graphite : mats().ceramic}
+            frustumCulled={false}
+            onPointerDown={(e) => {
+              if (e.instanceId === undefined) return;
+              lastId.v = e.instanceId;
+              press(keys[ids[e.instanceId]].midi)(e);
+            }}
+            onPointerMove={(e) => {
+              if (e.instanceId === undefined || e.instanceId === lastId.v) return;
+              lastId.v = e.instanceId;
+              enter(keys[ids[e.instanceId]].midi)(e);
+            }}
+            onPointerOver={(e) => {
+              if (e.instanceId === undefined) return;
+              lastId.v = e.instanceId;
+              enter(keys[ids[e.instanceId]].midi)(e);
+            }}
+            onPointerOut={() => {
+              lastId.v = -1;
+              document.body.style.cursor = '';
+              hoverOut('piano');
+            }}
+          >
+            <boxGeometry args={blk ? [WHITE_W * 0.56, 0.08, 0.5] : [WHITE_W * 0.94, 0.06, 0.82]} />
+          </instancedMesh>
         );
       })}
       {/* light bars rising from the keys, Synthesia style */}

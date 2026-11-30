@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { applyMove, createSolved, invert, isSolved, parseAlg, generateScramble, type Cubie, type Move } from '@/lib/cubeLogic';
 import { solveCubies } from '@/lib/cfop';
+import { validCubies, validMoves } from '@/lib/cubeSave';
 
 /**
  * Game state for the hero cube. Moves are queued here; the renderer animates
@@ -174,6 +175,20 @@ export const useCube = create<CubeState>()(
       name: 'as-cube',
       storage: createJSONStorage(() => sessionStorage),
       partialize: (s) => ({ cubies: s.cubies, history: s.history, future: s.future, moveCount: s.moveCount, scrambled: s.scrambled, trail: s.trail }),
+      // never trust what comes back from storage: a malformed or tampered save resets to solved
+      merge: (saved, current) => {
+        const p = (saved ?? {}) as Partial<CubeState>;
+        const ok =
+          validCubies(p.cubies) &&
+          validMoves(p.history) &&
+          validMoves(p.future) &&
+          validMoves(p.trail) &&
+          Number.isFinite(p.moveCount) &&
+          (p.moveCount as number) >= 0 &&
+          typeof p.scrambled === 'boolean';
+        if (!ok) return current;
+        return { ...current, cubies: p.cubies!, history: p.history!, future: p.future!, trail: p.trail!, moveCount: p.moveCount!, scrambled: p.scrambled! };
+      },
     },
   ),
 );

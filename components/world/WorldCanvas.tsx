@@ -2,6 +2,7 @@
 
 import { Component, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Canvas } from '@react-three/fiber';
+import { PerformanceMonitor } from '@react-three/drei';
 import * as THREE from 'three';
 import World from './World';
 import { useWorld } from '@/stores/worldStore';
@@ -29,12 +30,18 @@ function hasWebGL() {
   }
 }
 
-const DPR: Record<string, [number, number]> = { high: [1, 2], balanced: [1, 1.5], low: [0.75, 1] };
+/**
+ * Pixel ratio is the biggest cost on retina screens. Start sharp (up to 1.5x) and let the
+ * performance monitor step it down a little while frames drop, then back up when they recover:
+ * every effect stays, only the resolution breathes.
+ */
+const DPR_MAX = 1.5;
+const DPR_MIN = 1;
 
 export default function WorldCanvas() {
   const [ok, setOk] = useState<boolean | null>(null);
   // always render at the highest quality
-  const level = 'high' as 'high' | 'balanced' | 'low';
+  const [dpr, setDpr] = useState(DPR_MAX);
 
   useEffect(() => {
     const supported = hasWebGL();
@@ -48,8 +55,8 @@ export default function WorldCanvas() {
     <div className="world" aria-hidden="true">
       <CanvasBoundary>
         <Canvas
-          dpr={DPR[level]}
-          gl={{ antialias: level !== 'low', powerPreference: 'high-performance', alpha: false }}
+          dpr={[DPR_MIN, Math.min(dpr, typeof window === 'undefined' ? 1 : Math.max(1, window.devicePixelRatio))]}
+          gl={{ antialias: true, powerPreference: 'high-performance', alpha: false, stencil: false }}
           camera={{ fov: 40, near: 0.1, far: 90, position: [0.3, 0.35, 8.6] }}
           shadows={false}
           onCreated={({ gl, scene }) => {
@@ -61,6 +68,12 @@ export default function WorldCanvas() {
           }}
           onPointerMissed={() => undefined}
         >
+          <PerformanceMonitor
+            bounds={() => [50, 58]}
+            flipflops={6}
+            onDecline={() => setDpr((d) => Math.max(DPR_MIN, +(d - 0.25).toFixed(2)))}
+            onIncline={() => setDpr((d) => Math.min(DPR_MAX, +(d + 0.25).toFixed(2)))}
+          />
           <Suspense fallback={null}>
             <World />
           </Suspense>

@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { SONGS, artUrl, previewUrl } from '@/lib/playlist';
+import { live } from '@/stores/worldStore';
+import { STATION_IDS } from '@/lib/stations';
+
+const VOLUME = 0.6;
+const PIANO = STATION_IDS.indexOf('piano');
 
 /**
  * A small music-app style player that rotates through songs from Andrew's playlists.
@@ -27,7 +32,7 @@ export default function MiniPlayer() {
   useEffect(() => {
     const a = new Audio();
     a.preload = 'none';
-    a.volume = 0.6;
+    a.volume = VOLUME;
     audio.current = a;
     const onTime = () => setProgress(a.duration ? a.currentTime / a.duration : 0);
     const onPlay = () => setPaused(false);
@@ -47,6 +52,26 @@ export default function MiniPlayer() {
       audio.current = null;
     };
   }, []);
+
+  // scrolling away from the piano fades the song out, and it stops once you're past the section
+  useEffect(() => {
+    if (paused) return;
+    const a = audio.current;
+    if (!a) return;
+    const t = setInterval(() => {
+      const d = Math.abs(live.station - PIANO);
+      const level = Math.max(0, Math.min(1, 1 - (d - 0.25) / 0.45));
+      a.volume = VOLUME * level;
+      if (level === 0) {
+        a.pause();
+        a.volume = VOLUME;
+      }
+    }, 50);
+    return () => {
+      clearInterval(t);
+      a.volume = VOLUME;
+    };
+  }, [paused]);
 
   // load the current song; it only changes when the visitor skips
   useEffect(() => {

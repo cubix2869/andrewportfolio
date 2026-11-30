@@ -12,8 +12,9 @@ import { usePrefs } from '@/stores/preferencesStore';
 import { useDiscovery, SECRETS } from '@/stores/discoveryStore';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { midiForKey, releaseNote, triggerNote } from '@/lib/piano';
-import { playChime, ensureAudio, startAmbient, setAmbientMotion } from '@/lib/audio';
+import { playChime, ensureAudio, startAmbient, setAmbientMotion, setPianoLevel } from '@/lib/audio';
 import { STATION_IDS } from '@/lib/stations';
+import { demoPlaying, stopDemo } from '@/lib/pianoDemo';
 
 // The 3D world is client-only and loads after the readable page.
 const WorldCanvas = dynamic(() => import('@/components/world/WorldCanvas'), { ssr: false });
@@ -101,7 +102,22 @@ export default function SiteShell() {
     window.addEventListener('keydown', unlock, true);
     window.addEventListener('touchend', unlock, true);
     const contact = STATION_IDS.indexOf('contact');
-    const t = setInterval(() => setAmbientMotion(live.velocity, 1 - Math.abs(live.station - contact) / 0.8), 100);
+    const piano = STATION_IDS.indexOf('piano');
+    let fading = false;
+    const t = setInterval(() => {
+      setAmbientMotion(live.velocity, 1 - Math.abs(live.station - contact) / 0.8);
+      // the piano scene fades its excerpt out as you leave; this stops one that outlived it
+      // (a fast scroll, or the 3D view being off)
+      if (demoPlaying() && !fading && Math.abs(live.station - piano) > 0.75) {
+        fading = true;
+        setPianoLevel(0, 0.6);
+        setTimeout(() => {
+          stopDemo();
+          setPianoLevel(1, 0.05);
+          fading = false;
+        }, 650);
+      }
+    }, 100);
     return () => {
       off();
       clearInterval(t);

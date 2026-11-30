@@ -26,7 +26,7 @@ export const live = {
   /** last time (performance.now) the visitor played the piano or badminton, for the camera lean-in */
   playedAt: { piano: -1e9, badminton: -1e9, chess: -1e9 },
   /** 0..1, how far the camera has leaned in over the chess board */
-  chessZoom: 0,
+  chessZoom: 0, pianoZoom: 0,
 };
 
 export type Mode = 'explore' | 'cube';

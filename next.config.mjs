@@ -21,6 +21,10 @@ const csp = [
   'upgrade-insecure-requests',
 ].join('; ');
 
+// the chess engine is a plain asm.js worker that compiles itself, so it needs eval, but it never
+// loads, frames or connects to anything else
+const engineCsp = "default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'self'";
+
 const security = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
@@ -41,7 +45,11 @@ const nextConfig = {
       // the chess engine runs in its own worker and is left out of the page policy
       // (its asm.js build compiles itself at load time)
       ...(process.env.NODE_ENV === 'production'
-        ? [{ source: '/((?!engine/).*)', headers: [{ key: 'Content-Security-Policy', value: csp }] }]
+        ? [
+            { source: '/((?!engine/).*)', headers: [{ key: 'Content-Security-Policy', value: csp }] },
+            // the engine worker gets its own tight policy: it may evaluate its own code, nothing else
+            { source: '/engine/:path*', headers: [{ key: 'Content-Security-Policy', value: engineCsp }] },
+          ]
         : []),
     ];
   },

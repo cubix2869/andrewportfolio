@@ -78,6 +78,9 @@ export const onDemoChange = (l: (id: string | null) => void) => {
   };
 };
 
+/** id of the excerpt that is playing, if any */
+export const demoPlaying = () => current;
+
 export function stopDemo() {
   timers.forEach(clearTimeout);
   timers = [];

@@ -30,7 +30,7 @@ function ReadySignals() {
       /* non-fatal */
     }
     useWorld.getState().setReady('scene');
-    if (location.search.includes('debug')) Object.assign(window, { __scene: scene, __camera: camera, __ray: raycaster });
+    if (location.search.includes('debug')) Object.assign(window, { __scene: scene, __camera: camera, __ray: raycaster, __gl: gl });
   }, [gl, scene, camera]);
   useFrame(() => {
     frames.current++;
