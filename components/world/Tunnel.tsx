@@ -18,6 +18,18 @@ interface Props {
   /** radius profile: 0..1 along the tunnel → radius */
   profile?: (u: number) => number;
   floaters?: number;
+  /** the ground the tunnel stands on: its frames are squashed so they sit on it, never sink into it.
+   * null keeps round frames (for a tunnel that flares out to meet the rooms on either side) */
+  floorY?: number | null;
+}
+
+/**
+ * Each frame is an ellipse that keeps its full height above the axis but whose bottom stops just
+ * on the floor: y' = yc + y * sy for a circle of radius r.
+ */
+function fit(r: number, floorY: number) {
+  const rb = Math.min(r, -floorY - 0.03);
+  return { yc: (r - rb) / 2, sy: (r + rb) / (2 * r) };
 }
 
 /**
@@ -35,7 +47,10 @@ export default function Tunnel({
   profile = (u) => 2.6 + Math.sin(u * Math.PI) * 0.9,
   floaters = 36,
   greeble = true,
+  floorY: floorProp = -1.6,
 }: Props & { greeble?: boolean }) {
+  const round = floorProp === null;
+  const floorY = round ? -1e4 : floorProp;
   const reduced = useReducedMotion();
   const count = Math.max(2, Math.floor(Math.abs(to - from) / spacing));
   const beams = useRef<THREE.InstancedMesh>(null);
@@ -81,7 +96,7 @@ export default function Tunnel({
         const a = i * 2.39996;
         const rr = 0.9 + ((i * 7919) % 100) / 100 * 1.1;
         return {
-          home: new THREE.Vector3(Math.cos(a) * rr, Math.sin(a) * rr, from + (to - from) * u),
+          home: new THREE.Vector3(Math.cos(a) * rr, Math.max(floorY + 0.25, Math.sin(a) * rr), from + (to - from) * u),
           pos: new THREE.Vector3(),
           vel: new THREE.Vector3(),
           mass: 0.6 + (i % 4) * 0.4,
@@ -125,8 +140,9 @@ export default function Tunnel({
             const depth = 0.06 + rnd * 0.34;
             const a = (s + 0.5) * ((2 * Math.PI) / sides);
             const r = fr.r + 0.45 - depth / 2;
-            d.position.set(Math.cos(a) * r, Math.sin(a) * r, fr.z + (to < from ? -1 : 1) * (j + 0.5) * (spacing / 3));
-            d.rotation.set(0, 0, a + Math.PI / 2);
+            const f = fit(fr.r, floorY);
+            d.position.set(Math.cos(a) * r, f.yc + Math.sin(a) * r * f.sy, fr.z + (to < from ? -1 : 1) * (j + 0.5) * (spacing / 3));
+            d.rotation.set(0, 0, Math.atan2(Math.cos(a) * f.sy, -Math.sin(a)));
             d.scale.set(side * (0.78 + 0.12 * ((j + s) % 2)), depth, spacing / 3 - 0.06);
             d.updateMatrix();
             pm.setMatrixAt(k, d.matrix);
@@ -209,25 +225,33 @@ export default function Tunnel({
     if (beams.current && fins.current && lights.current) {
       frames.forEach((fr, i) => {
         const rot = reduced ? 0 : Math.sin(time * 0.15 + i * 0.4) * 0.05 + fr.phase * (time * 0.02 + e * 0.6);
-        const side = 2 * fr.r * Math.tan(Math.PI / sides);
+        const f = fit(fr.r, floorY);
+        // polygon corners on the (squashed) frame; each beam spans two neighbouring corners
+        const R = fr.r / Math.cos(segLen / 2);
         for (let s = 0; s < sides; s++) {
-          const a = rot + s * segLen;
-          dummy.position.set(Math.cos(a) * fr.r, Math.sin(a) * fr.r, fr.z);
-          dummy.rotation.set(0, 0, a + Math.PI / 2);
-          dummy.scale.set(side * 1.02, 0.12, 0.22 + e * 0.15);
+          const a0 = rot + (s - 0.5) * segLen;
+          const a1 = a0 + segLen;
+          const x0 = Math.cos(a0) * R;
+          const y0 = f.yc + Math.sin(a0) * R * f.sy;
+          const x1 = Math.cos(a1) * R;
+          const y1 = f.yc + Math.sin(a1) * R * f.sy;
+          dummy.position.set((x0 + x1) / 2, (y0 + y1) / 2, fr.z);
+          dummy.rotation.set(0, 0, Math.atan2(y1 - y0, x1 - x0));
+          dummy.scale.set(Math.hypot(x1 - x0, y1 - y0) * 1.02, 0.12, 0.22 + e * 0.15);
           dummy.updateMatrix();
           beams.current!.setMatrixAt(i * sides + s, dummy.matrix);
         }
         // acrylic fin rotated half a segment
-        dummy.position.set(0, 0, fr.z + spacing / 2);
-        dummy.rotation.set(0, 0, -rot * 1.5 + segLen / 2);
-        dummy.scale.set(fr.r * 2, fr.r * 2, 1);
+        // the fin follows the frame's squashed shape (it stays upright so the squash stays vertical)
+        dummy.position.set(0, f.yc, fr.z + spacing / 2);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(fr.r * 2, fr.r * 2 * f.sy, 1);
         dummy.updateMatrix();
         fins.current!.setMatrixAt(i, dummy.matrix);
         // two light rails low on each side
         for (let s = 0; s < 2; s++) {
           const a = rot - Math.PI / 2 + (s ? 0.6 : -0.6);
-          dummy.position.set(Math.cos(a) * (fr.r - 0.08), Math.sin(a) * (fr.r - 0.08), fr.z);
+          dummy.position.set(Math.cos(a) * (fr.r - 0.08), f.yc + Math.sin(a) * (fr.r - 0.08) * f.sy, fr.z);
           dummy.rotation.set(0, 0, a);
           dummy.scale.set(0.04, 0.04, spacing * (0.45 + e * 0.5));
           dummy.updateMatrix();
@@ -399,8 +423,41 @@ export default function Tunnel({
     }
   });
 
+  // the tunnel's own deck: a machined floor slab with cross slats under every frame, so there is
+  // never open void below it where it crosses a gap between rooms
+  const deck = useMemo(() => {
+    const rMax = Math.max(...frames.map((f) => f.r));
+    const len = Math.abs(to - from) + 9; // reaches into the halls on both sides: no gap of open floor
+    return { w: rMax * 2 + 3, len, zc: (from + to) / 2 };
+  }, [frames, from, to]);
+  const deckMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#141a23', metalness: 0.6, roughness: 0.5 }), []);
+  const slats = useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(() => {
+    const m = slats.current;
+    if (!m) return;
+    const d = new THREE.Object3D();
+    frames.forEach((fr, i) => {
+      d.position.set(0, floorY + 0.025, fr.z);
+      d.scale.set(fr.r * 2 * 0.92, 0.05, 0.18);
+      d.updateMatrix();
+      m.setMatrixAt(i, d.matrix);
+    });
+    m.instanceMatrix.needsUpdate = true;
+  }, [frames, floorY]);
+
   return (
     <group>
+      {!round && (
+        <>
+          {/* a solid slab, not a sheet, bridging the halls: no open air shows beneath the tunnel */}
+          <mesh position={[0, floorY - 0.02 - 0.15, deck.zc]} material={deckMat}>
+            <boxGeometry args={[deck.w, 0.3, deck.len]} />
+          </mesh>
+          <instancedMesh ref={slats} args={[undefined, undefined, frames.length]} material={beamMat} frustumCulled={false}>
+            <boxGeometry args={[1, 1, 1]} />
+          </instancedMesh>
+        </>
+      )}
       <instancedMesh ref={beams} args={[undefined, undefined, count * sides]} material={beamMat} frustumCulled={false}>
         <boxGeometry args={[1, 1, 1]} />
       </instancedMesh>

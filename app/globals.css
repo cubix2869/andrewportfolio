@@ -1519,3 +1519,7 @@ html.cube-mode .hero .panel {
   gap: 8px 18px;
   margin: 0;
 }
+/* breathing room between the chess stat tiles and the history below */
+.chess-panel .small-h {
+  margin-top: 18px;
+}

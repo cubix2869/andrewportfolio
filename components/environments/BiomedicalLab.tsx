@@ -10,6 +10,7 @@ import { FOCUS } from '@/lib/cameraPaths';
 import { mats } from '@/lib/materials';
 import { padColor } from '@/lib/glucose';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { playClick } from '@/lib/audio';
 
 const MINT = '#5CF2C0';
 const CYAN = '#46E6FF';
@@ -315,16 +316,43 @@ function ProstheticHand({ reduced }: { reduced: boolean }) {
     };
   };
   const wrist = useRef<THREE.Group>(null);
+  const palm = useRef<THREE.Group>(null);
+  const hi = useRef({ start: -1, k: 0 });
+  const button = useRef<THREE.MeshBasicMaterial | null>(null);
 
-  useFrame((state) => {
+  // the palm button: the hand opens and waves hello
+  const press = () => {
+    hi.current.start = -2; // stamped with the clock on the next frame
+    playClick(1.3, 0.12);
+  };
+
+  useFrame((state, dt) => {
     const t = state.clock.elapsedTime;
+    const h = hi.current;
+    if (h.start === -2) h.start = t;
+    const since = h.start < 0 ? 99 : t - h.start;
+    const WAVE = 2.6;
+    // ease into the open hand, hold it through the wave, ease back to the grasp
+    const target = since < WAVE ? 1 : 0;
+    h.k += (target - h.k) * (1 - Math.exp(-dt * (target ? 9 : 4)));
     for (const { g, finger, depth } of joints.current) {
       // a slow grasp that rolls from the little finger to the thumb
       const wave = reduced ? 0.25 : (Math.sin(t * 0.7 - finger * 0.45) + 1) / 2;
       const curl = 0.12 + wave * (finger === 4 ? 0.55 : 0.95);
-      g.rotation.x = curl * (depth === 0 ? 0.9 : 1.15);
+      // waving: fingers straight, with a small loose flutter
+      const open = 0.04 + (reduced ? 0 : Math.sin(t * 9 - finger * 0.6) * 0.05 * depth);
+      g.rotation.x = (curl + (open - curl) * h.k) * (depth === 0 ? 0.9 : 1.15);
     }
-    if (wrist.current && !reduced) wrist.current.rotation.y = -0.45 + Math.sin(t * 0.25) * 0.18;
+    if (wrist.current) {
+      const idle = reduced ? -0.45 : -0.45 + Math.sin(t * 0.25) * 0.18;
+      // turn the palm to face the visitor while it waves
+      wrist.current.rotation.y = idle + (-0.15 - idle) * h.k;
+    }
+    if (palm.current) {
+      const swing = since < WAVE && !reduced ? Math.sin(since * 9) * 0.38 * Math.min(1, since * 4) * Math.min(1, (WAVE - since) * 3) : 0;
+      palm.current.rotation.z = swing * h.k;
+    }
+    if (button.current) button.current.opacity = 0.75 + h.k * 0.25 + (reduced ? 0 : Math.sin(t * 2.2) * 0.12) * (1 - h.k);
   });
 
   return (
@@ -347,14 +375,25 @@ function ProstheticHand({ reduced }: { reduced: boolean }) {
         <mesh position={[0, 0.38, 0]} material={L().joint}>
           <cylinderGeometry args={[0.1, 0.12, 0.08, 28]} />
         </mesh>
-        {/* palm */}
-        <group position={[0, 0.42, 0]}>
+        {/* palm: pivots at the wrist for the wave */}
+        <group ref={palm} position={[0, 0.42, 0]}>
           <RoundedBox args={[0.36, 0.36, 0.12]} radius={0.05} smoothness={4} position={[0, 0.18, 0]} material={L().shell} />
-          <mesh position={[0, 0.17, 0.061]} material={L().joint}>
+          {/* the button in the middle of the palm: press it and the hand waves */}
+          <mesh
+            position={[0, 0.17, 0.061]}
+            material={L().joint}
+            userData={{ tap: press }}
+            onPointerOver={(e) => {
+              e.stopPropagation();
+              document.body.style.cursor = 'pointer';
+            }}
+            onPointerOut={() => (document.body.style.cursor = '')}
+          >
             <circleGeometry args={[0.085, 40]} />
           </mesh>
-          <mesh position={[0, 0.17, 0.062]} material={L().glow}>
+          <mesh position={[0, 0.17, 0.062]}>
             <ringGeometry args={[0.07, 0.078, 48]} />
+            <meshBasicMaterial ref={button} color="#5CF2C0" transparent toneMapped={false} />
           </mesh>
           <mesh position={[0, 0.36, 0]} rotation={[0, 0, Math.PI / 2]} material={L().joint}>
             <cylinderGeometry args={[0.035, 0.035, 0.36, 18]} />
@@ -582,6 +621,12 @@ export function Spinnable({ children, hit }: { children: React.ReactNode; hit?: 
   });
   const down = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
+    // a button on the exhibit (like the hand's palm) takes the press instead of starting a spin
+    const tap = e.intersections.find((i) => typeof i.object.userData.tap === 'function');
+    if (tap) {
+      (tap.object.userData.tap as () => void)();
+      return;
+    }
     const s = st.current;
     s.drag = true;
     s.x = e.clientX;

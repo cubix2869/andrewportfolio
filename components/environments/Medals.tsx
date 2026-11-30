@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { RoundedBox } from '@react-three/drei';
+import { Edges, RoundedBox } from '@react-three/drei';
 import { mats } from '@/lib/materials';
 import { live } from '@/stores/worldStore';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
@@ -297,12 +297,13 @@ function buildSim(): Sim {
         if (c + 1 < COLS) link(i, idx(s, r, c + 1));
         if (r + 1 < ROWS) link(i, idx(s, r + 1, c));
         if (r + 1 < ROWS && c + 1 < COLS) {
-          link(i, idx(s, r + 1, c + 1), 0.6);
-          link(idx(s, r, c + 1), idx(s, r + 1, c), 0.6);
+          link(i, idx(s, r + 1, c + 1), Math.min(1, RIGID * 0.6));
+          link(idx(s, r, c + 1), idx(s, r + 1, c), Math.min(1, RIGID * 0.6));
         }
-        // weak bending springs: the ribbon folds and twists, but doesn't crumple
-        if (r + 2 < ROWS) link(i, idx(s, r + 2, c), 0.45);
-        if (c + 2 < COLS) link(i, idx(s, r, c + 2), 0.8);
+        // bending springs: the ribbon bends and twists, but holds its shape
+        if (r + 2 < ROWS) link(i, idx(s, r + 2, c), Math.min(1, RIGID * 0.45));
+        if (c + 2 < COLS) link(i, idx(s, r, c + 2), 1);
+        if (r + 3 < ROWS) link(i, idx(s, r + 3, c), (RIGID - 1) * 0.4);
       }
   // rigid medal: every pair
   for (let a = 0; a < 5; a++) for (let b = a + 1; b < 5; b++) link(m + a, m + b, 1);
@@ -310,6 +311,9 @@ function buildSim(): Sim {
   for (let s = 0; s < 2; s++) for (let c = 0; c < COLS; c++) link(idx(s, ROWS - 1, c), m + 1, 1);
   return { p, q: p.slice(), w, cons, n, medal: m, grab: -1, grabTo: new THREE.Vector3(), floor: FLOOR_Y };
 }
+
+/** How much stiffer the ribbon is than a loose cloth strap (1.8 = 80% more rigid). */
+const RIGID = 1.8;
 
 function step(sim: Sim, dt: number, iterations: number) {
   const { p, q, w, n } = sim;
@@ -387,15 +391,37 @@ function collide(me: (typeof rack)[number], now: number) {
     const kb = 1 - ka;
     // resolve gently each substep, so a chain of medals can't fling the last one away
     const push = Math.min(min - dist, 0.012);
+    // a dead, inelastic contact: the approach speed along the normal is absorbed (no rebound),
+    // and metal-on-metal friction drags on the sliding part
+    const rel = [va[0] - vb[0], va[1] - vb[1], va[2] - vb[2]];
+    const vn = Math.max(0, rel[0] * nx + rel[1] * ny + rel[2] * nz);
+    const FRICTION = 0.35;
+    const tx = (rel[0] - nx * vn) * FRICTION;
+    const ty = (rel[1] - ny * vn) * FRICTION;
+    const tz = (rel[2] - nz * vn) * FRICTION;
     for (let i = 0; i < 5; i++) {
       const pa = (a.medal + i) * 3;
       const pb = (b.medal + i) * 3;
+      // separating them must not add speed: move the previous position by the same amount
       a.p[pa] -= nx * push * ka;
       a.p[pa + 1] -= ny * push * ka;
       a.p[pa + 2] -= nz * push * ka;
+      a.q[pa] -= nx * push * ka;
+      a.q[pa + 1] -= ny * push * ka;
+      a.q[pa + 2] -= nz * push * ka;
       b.p[pb] += nx * push * kb;
       b.p[pb + 1] += ny * push * kb;
       b.p[pb + 2] += nz * push * kb;
+      b.q[pb] += nx * push * kb;
+      b.q[pb + 1] += ny * push * kb;
+      b.q[pb + 2] += nz * push * kb;
+      // then take away the closing speed (v = p - q, so raising q lowers v)
+      a.q[pa] += (nx * vn + tx) * ka;
+      a.q[pa + 1] += (ny * vn + ty) * ka;
+      a.q[pa + 2] += (nz * vn + tz) * ka;
+      b.q[pb] -= (nx * vn + tx) * kb;
+      b.q[pb + 1] -= (ny * vn + ty) * kb;
+      b.q[pb + 2] -= (nz * vn + tz) * kb;
     }
     if (closing > 0.6 && me.index < other.index && now - me.lastHit > 90 && now - other.lastHit > 90) {
       me.lastHit = now;
@@ -427,6 +453,11 @@ function softShadow() {
   return shadowMat;
 }
 
+let outlineMat: THREE.MeshBasicMaterial | null = null;
+function outline() {
+  return (outlineMat ??= new THREE.MeshBasicMaterial({ color: '#050608', side: THREE.BackSide }));
+}
+
 /** One stepped podium for all the medals: tallest in the middle, matte stone, gold-edged steps, soft contact shading. */
 export function MedalPodium({ count, spacing, tops }: { count: number; spacing: number; tops: number[] }) {
   // each step its own stone: slate, blue-grey, graphite, warm grey, deep teal-grey
@@ -444,6 +475,12 @@ export function MedalPodium({ count, spacing, tops }: { count: number; spacing: 
         return (
           <group key={i} position={[x, 0, 0]}>
             <RoundedBox args={[spacing + 0.002, h - 0.04, depth]} radius={0.02} smoothness={3} position={[0, floor + (h - 0.04) / 2, 0]} material={stones[i % stones.length]} />
+            {/* crisp edges on every step */}
+            <mesh position={[0, floor + (h - 0.04) / 2, 0]}>
+              <boxGeometry args={[spacing + 0.004, h - 0.04, depth + 0.002]} />
+              <meshBasicMaterial visible={false} />
+              <Edges threshold={20} color="#8a93a3" />
+            </mesh>
             <RoundedBox args={[spacing + 0.002, 0.04, depth + 0.03]} radius={0.012} smoothness={3} position={[0, top - 0.02, 0.0]} material={caps[i % caps.length]} />
             <mesh position={[0, top - 0.045, depth / 2 + 0.017]} rotation={[0, 0, Math.PI / 2]} material={trim}>
               <cylinderGeometry args={[0.006, 0.006, spacing - 0.02, 8]} />
@@ -686,6 +723,8 @@ export function HangingMedal({ index, count, kind, baseY = -0.56, spacing = 1.15
         onPointerOver={() => (document.body.style.cursor = 'grab')}
         onPointerOut={() => sim.grab < 0 && (document.body.style.cursor = '')}
       >
+        {/* a dark outline just outside the disc, so its edge reads crisply against the room */}
+        <mesh geometry={parts.body} material={outline()} scale={1.035} />
         <mesh geometry={parts.body} material={parts.metal} />
         <mesh geometry={parts.wreath} material={parts.relief} />
         <mesh geometry={parts.emblem} material={parts.relief} />

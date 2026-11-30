@@ -161,6 +161,37 @@ function ArchiveDrum() {
     g.fillRect(0, 0, 64, 128);
     return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   }, []);
+  // a thin fog hanging over the drum, lit the same colour as the drum's glow
+  const fogMat = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    // a few overlapping soft blobs, so each puff is uneven like real mist
+    for (let k = 0; k < 7; k++) {
+      const x = 40 + Math.random() * 48;
+      const y = 44 + Math.random() * 40;
+      const r = 26 + Math.random() * 26;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, 'rgba(255,255,255,0.32)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 128, 128);
+    }
+    return new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0.15, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  }, []);
+  const fog = useRef<(THREE.Sprite | null)[]>([]);
+  const puffs = useMemo(
+    () =>
+      Array.from({ length: 11 }, (_, i) => ({
+        a: (i / 11) * Math.PI * 2 + Math.random() * 0.4,
+        r: 0.6 + Math.random() * 1.3,
+        y: 0.7 + Math.random() * 1.0,
+        s: 1.3 + Math.random() * 1.1,
+        v: (0.05 + Math.random() * 0.06) * (i % 2 ? 1 : -1),
+        ph: Math.random() * 6,
+      })),
+    [],
+  );
   const lastY = useRef(0);
   const innerGlow = useRef<THREE.MeshBasicMaterial>(null);
   const innerLight = useRef<THREE.PointLight>(null);
@@ -183,6 +214,14 @@ function ArchiveDrum() {
     backGlow.color.copy(glowCol);
     innerGlow.current?.color.copy(glowCol);
     innerLight.current?.color.copy(glowCol);
+    fogMat.color.copy(glowCol);
+    const ft = performance.now() / 1000;
+    puffs.forEach((p, i) => {
+      const sp = fog.current[i];
+      if (!sp) return;
+      const a = p.a + (reduced ? 0 : ft * p.v);
+      sp.position.set(Math.cos(a) * p.r, p.y + (reduced ? 0 : Math.sin(ft * 0.3 + p.ph) * 0.08), Math.sin(a) * p.r);
+    });
     if (s.free) {
       // momentum after a flick, then settle on whichever entry is facing you
       d.rotation.y += s.vel * dt;
@@ -221,6 +260,9 @@ function ArchiveDrum() {
         <cylinderGeometry args={[0.5, 0.5, 2.6, 32, 1, true]} />
         <meshBasicMaterial ref={innerGlow} color="#9ff7d8" transparent opacity={0.16} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} side={THREE.DoubleSide} />
       </mesh>
+      {puffs.map((p, i) => (
+        <sprite key={i} ref={(el) => void (fog.current[i] = el)} material={fogMat} scale={[p.s * 1.6, p.s, 1]} raycast={() => null} />
+      ))}
       <pointLight ref={innerLight} position={[0, 0.3, 0]} intensity={14} distance={3.2} color="#bff9a0" />
       <group ref={drum}>
         {experience.map((e, i) => {

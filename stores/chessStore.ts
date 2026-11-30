@@ -5,6 +5,7 @@ import { engineMove } from '@/lib/engine';
 import { START_FEN, greedyMove } from '@/lib/chessRules';
 export { START_FEN, statusOf, greedyMove } from '@/lib/chessRules';
 import { live } from '@/stores/worldStore';
+import { playPieceMove } from '@/lib/audio';
 
 interface ChessState {
   fen: string;
@@ -77,6 +78,7 @@ export const useChess = create<ChessState>()(
           await new Promise((r) => setTimeout(r, 450 + Math.random() * 500));
           if (get().fen !== fen) return;
           const bm = c.move(book);
+          playPieceMove(!!bm.captured);
           set({ fen: c.fen(), lastMove: { from: bm.from, to: bm.to }, thinking: false });
           return;
         }
@@ -100,6 +102,7 @@ export const useChess = create<ChessState>()(
           if (!g) return set({ thinking: false });
           m = c.move(g);
         }
+        playPieceMove(!!m.captured);
         set({ fen: c.fen(), lastMove: { from: m.from, to: m.to }, thinking: false });
         if (c.isGameOver()) scheduleRestart();
       };
@@ -127,6 +130,7 @@ export const useChess = create<ChessState>()(
 
           if (selected && targets.includes(sq)) {
             const m = c.move({ from: selected, to: sq, promotion: 'q' });
+            playPieceMove(!!m.captured);
             set({ fen: c.fen(), selected: null, targets: [], lastMove: { from: m.from, to: m.to } });
             if (c.isGameOver()) scheduleRestart();
             else void reply();

@@ -13,8 +13,17 @@ export const metadata: Metadata = {
   title,
   description,
   authors: [{ name: person.name }],
-  openGraph: { title, description, type: 'website', url: '/', siteName: person.name },
-  twitter: { card: 'summary_large_image', title, description },
+  // the link preview (Instagram, iMessage, X, LinkedIn…) shows the front page, not whatever
+  // image a crawler happens to find first
+  openGraph: {
+    title,
+    description,
+    type: 'website',
+    url: '/',
+    siteName: person.name,
+    images: [{ url: '/og.jpg', width: 1200, height: 630, alt: 'Andrew Song: a Rubik’s cube in a dark, teal-lit room' }],
+  },
+  twitter: { card: 'summary_large_image', title, description, images: ['/og.jpg'] },
   icons: { icon: '/icon.svg' },
 };
 

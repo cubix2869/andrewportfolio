@@ -527,6 +527,92 @@ export function playClick(pitch = 1, gain = 0.15) {
   src.start(t);
 }
 
+/** A low, calm bloom: the cursor has just come onto something you can play with. */
+export function playHover() {
+  const c = ready();
+  if (!c || !master) return;
+  const t = c.currentTime;
+  const lp = c.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(900, t);
+  lp.frequency.exponentialRampToValueAtTime(300, t + 0.7);
+  lp.Q.value = 0.4;
+  const g = c.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.05, t + 0.035);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+  lp.connect(g).connect(master);
+  if (verbSend) g.connect(verbSend);
+  // a soft low fundamental with a quiet fifth and octave above, like a felt mallet on a deep bar
+  ([[110, 1], [165, 0.35], [220, 0.22]] as const).forEach(([f, a]) => {
+    const o = c.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f, t);
+    const og = c.createGain();
+    og.gain.value = a;
+    o.connect(og).connect(lp);
+    o.start(t);
+    o.stop(t + 0.9);
+  });
+}
+
+const hovers: Record<string, { on: boolean; t: ReturnType<typeof setTimeout> | null }> = {};
+/** Cursor entered part of an object: plays the hover tick once, on first contact. */
+export function hoverIn(key: string) {
+  const h = (hovers[key] ??= { on: false, t: null });
+  if (h.t) clearTimeout(h.t);
+  h.t = null;
+  if (!h.on) {
+    h.on = true;
+    playHover();
+  }
+}
+/** Cursor left a part; if it doesn't land on another part of the same object soon, the object counts as left. */
+export function hoverOut(key: string) {
+  const h = (hovers[key] ??= { on: false, t: null });
+  if (h.t) clearTimeout(h.t);
+  h.t = setTimeout(() => {
+    h.on = false;
+    h.t = null;
+  }, 160);
+}
+
+/** A wooden chess piece set down on the board; a capture lands a little harder, with a second knock. */
+export function playPieceMove(capture = false) {
+  const c = ready();
+  if (!c || !master) return;
+  const t = c.currentTime;
+  const knock = (at: number, gain: number, freq: number) => {
+    const src = c.createBufferSource();
+    src.buffer = noise(c);
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = freq;
+    bp.Q.value = 2.2;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(gain, at + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.07);
+    src.connect(bp).connect(g).connect(master!);
+    src.start(at);
+    src.stop(at + 0.09);
+    // the hollow body of the piece and board
+    const o = c.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(freq * 0.24, at);
+    o.frequency.exponentialRampToValueAtTime(freq * 0.16, at + 0.08);
+    const og = c.createGain();
+    og.gain.setValueAtTime(0, at);
+    og.gain.linearRampToValueAtTime(gain * 0.9, at + 0.003);
+    og.gain.exponentialRampToValueAtTime(0.0001, at + 0.11);
+    o.connect(og).connect(master!);
+    o.start(at);
+    o.stop(at + 0.13);
+  };
+  knock(t, 0.16, 900);
+  if (capture) knock(t + 0.06, 0.1, 760);
+}
+
 /**
  * A struck metal medal: inharmonic partials (a free disc's modes) that ring and decay,
  * over a short bright strike. `gain` scales with how hard it was hit.
@@ -669,7 +755,7 @@ export function setAmbientMotion(speed: number, hum = 0) {
   const s = Math.min(1, Math.abs(speed) / 1.5);
   const t = ctx.currentTime;
   ambient.bed.gain.setTargetAtTime(0.035 * Math.max(0, Math.min(1, hum)), t, 0.8);
-  ambient.air.gain.setTargetAtTime(s * 0.05, t, 0.12);
+  ambient.air.gain.setTargetAtTime(s * 0.0375, t, 0.12); // 25% quieter than it was
   ambient.airFilter.frequency.setTargetAtTime(400 + s * 1400, t, 0.12);
 }
 

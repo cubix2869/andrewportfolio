@@ -482,6 +482,201 @@ function openHeroCube() {
 }
 
 /** Spatial introduction: six objects that stand for parts of my background. */
+
+/**
+ * A light portal hanging over the About objects: a machined metal collar with glowing seams,
+ * a volumetric cone of light (bright at its edges and top, shot through with slow rays) with dust
+ * drifting in it, a pool of light on the plinth, and a real spotlight that lights every object.
+ */
+const SHAFT_VERT = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vN;
+  varying vec3 vV;
+  void main() {
+    vUv = uv;
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vN = normalize(normalMatrix * normal);
+    vV = normalize(-mv.xyz);
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+const SHAFT_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uStrength;
+  uniform vec3 uCore;
+  uniform vec3 uEdge;
+  varying vec2 vUv;
+  varying vec3 vN;
+  varying vec3 vV;
+  void main() {
+    // a cone of lit air looks brightest where you look through the most of it: its silhouette edges
+    float facing = abs(dot(normalize(vN), normalize(vV)));
+    float edge = pow(1.0 - facing, 1.6);
+    float body = 0.18 + edge * 0.9;
+    // fades as it falls from the portal, with a little lift where it meets the plinth
+    float fall = pow(vUv.y, 1.35) + smoothstep(0.08, 0.0, vUv.y) * 0.25;
+    // slow god-rays sweeping around the cone
+    float a = vUv.x * 6.2831853;
+    float rays = 0.55 + 0.25 * sin(a * 9.0 + uTime * 0.35) + 0.2 * sin(a * 23.0 - uTime * 0.6);
+    vec3 col = mix(uEdge, uCore, clamp(fall * 0.9 + (1.0 - edge) * 0.25, 0.0, 1.0));
+    gl_FragColor = vec4(col, body * fall * rays * uStrength);
+  }
+`;
+
+function LightPortal({ x, reduced }: { x: number; reduced: boolean }) {
+  const top = 2.15;
+  const floor = -1.4;
+  const zc = Z - 0.3;
+  const h = top - floor;
+  const rings = useRef<THREE.Group>(null);
+  const dust = useRef<THREE.Points>(null);
+
+  const shaft = useMemo(
+    () =>
+      [0, 1].map(
+        (k) =>
+          new THREE.ShaderMaterial({
+            vertexShader: SHAFT_VERT,
+            fragmentShader: SHAFT_FRAG,
+            uniforms: {
+              uTime: { value: 0 },
+              uStrength: { value: k ? 0.5 : 0.32 },
+              uCore: { value: new THREE.Color(k ? '#ffffff' : '#e6fffb') },
+              uEdge: { value: new THREE.Color(k ? '#7ff9e4' : '#36F3D6') },
+            },
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: k ? THREE.FrontSide : THREE.DoubleSide,
+            toneMapped: false,
+          }),
+      ),
+    [],
+  );
+  const metal = useMemo(() => new THREE.MeshStandardMaterial({ color: '#202835', metalness: 0.95, roughness: 0.22 }), []);
+  const bright = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0b1a1c', emissive: '#36F3D6', emissiveIntensity: 2.6, metalness: 0.3, roughness: 0.4, toneMapped: false }), []);
+  const white = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#e8fffb', emissiveIntensity: 3.2, toneMapped: false }), []);
+  const lens = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.35, 'rgba(200,255,246,0.75)');
+    grad.addColorStop(0.75, 'rgba(54,243,214,0.35)');
+    grad.addColorStop(1, 'rgba(54,243,214,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 256, 256);
+    return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  }, []);
+  const pool = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    grad.addColorStop(0, 'rgba(220,255,250,0.55)');
+    grad.addColorStop(0.55, 'rgba(54,243,214,0.22)');
+    grad.addColorStop(0.8, 'rgba(54,243,214,0.4)');
+    grad.addColorStop(0.86, 'rgba(54,243,214,0.05)');
+    grad.addColorStop(1, 'rgba(54,243,214,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 256, 256);
+    return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  }, []);
+
+  // motes of dust caught in the beam
+  const N = 140;
+  const dustGeo = useMemo(() => {
+    const p = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      const r = Math.sqrt(Math.random()) * 1.35;
+      const a = Math.random() * Math.PI * 2;
+      p.set([Math.cos(a) * r, Math.random() * h, Math.sin(a) * r], i * 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    return g;
+  }, [h]);
+  const dustMat = useMemo(() => new THREE.PointsMaterial({ color: '#d8fff8', size: 0.022, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), []);
+
+  const target = useMemo(() => {
+    const o = new THREE.Object3D();
+    o.position.set(x, floor, zc);
+    return o;
+  }, [x, zc]);
+
+  useFrame((state, dt) => {
+    const t = state.clock.elapsedTime;
+    shaft.forEach((m) => (m.uniforms.uTime.value = reduced ? 0 : t));
+    if (reduced) return;
+    if (rings.current) {
+      rings.current.children[0].rotation.z = t * 0.18;
+      rings.current.children[1].rotation.z = -t * 0.32;
+    }
+    const pos = dustGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < N; i++) {
+      let y = pos.getY(i) - dt * (0.05 + (i % 7) * 0.01);
+      if (y < 0) y += h;
+      pos.setY(i, y);
+      pos.setX(i, pos.getX(i) + Math.sin(t * 0.4 + i) * dt * 0.02);
+    }
+    pos.needsUpdate = true;
+  });
+
+  return (
+    <group>
+      <group ref={rings} position={[x, top, zc]} rotation={[Math.PI / 2, 0, 0]}>
+        {/* outer collar: machined segments with a glowing seam between each */}
+        <group>
+          {Array.from({ length: 12 }, (_, i) => (
+            <group key={i} rotation={[0, 0, (i / 12) * Math.PI * 2]}>
+              <mesh material={metal}>
+                <torusGeometry args={[1.5, 0.07, 14, 24, (Math.PI * 2) / 12 - 0.05]} />
+              </mesh>
+              <mesh position={[1.5, 0, 0.0]} material={bright}>
+                <boxGeometry args={[0.16, 0.03, 0.16]} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+        {/* inner ring: a bright emissive band with three white nodes */}
+        <group>
+          <mesh material={bright}>
+            <torusGeometry args={[1.28, 0.022, 12, 128]} />
+          </mesh>
+          {[0, 1, 2].map((i) => (
+            <mesh key={i} position={[Math.cos((i / 3) * Math.PI * 2) * 1.28, Math.sin((i / 3) * Math.PI * 2) * 1.28, 0]} material={white}>
+              <sphereGeometry args={[0.05, 20, 14]} />
+            </mesh>
+          ))}
+        </group>
+        {/* a white-hot lip on the underside, where the light leaves the portal */}
+        <mesh position={[0, 0, 0.06]} material={white}>
+          <torusGeometry args={[1.38, 0.01, 8, 128]} />
+        </mesh>
+        <mesh position={[0, 0, 0.05]} material={lens}>
+          <circleGeometry args={[1.42, 64]} />
+        </mesh>
+      </group>
+      {/* the cone of light: a wide outer veil and a brighter inner core */}
+      <mesh position={[x, floor + h / 2, zc]} material={shaft[0]} raycast={() => null}>
+        <cylinderGeometry args={[1.4, 1.75, h, 96, 1, true]} />
+      </mesh>
+      <mesh position={[x, floor + h / 2, zc]} material={shaft[1]} raycast={() => null}>
+        <cylinderGeometry args={[0.9, 1.15, h, 96, 1, true]} />
+      </mesh>
+      <points ref={dust} geometry={dustGeo} material={dustMat} position={[x, floor, zc]} raycast={() => null} />
+      {/* where it lands: a bright pool with a crisp cyan rim on the plinth */}
+      <mesh position={[x, floor + 0.012, zc]} rotation={[-Math.PI / 2, 0, 0]} material={pool} raycast={() => null}>
+        <circleGeometry args={[1.9, 64]} />
+      </mesh>
+      <primitive object={target} />
+      <spotLight position={[x, top + 0.2, zc]} target={target} angle={0.6} penumbra={0.55} intensity={95} distance={9} decay={1.6} color="#e6fffb" />
+      <pointLight position={[x, top - 0.4, zc]} intensity={6} distance={4} color="#36F3D6" />
+    </group>
+  );
+}
+
 export default function Introduction() {
   const reduced = useReducedMotion();
   const narrow = useNarrow();
@@ -580,6 +775,7 @@ export default function Introduction() {
       <Hall from={-36} to={-58} accent="#8E9AAA" width={12} height={6.5} wall="#111723" />
       <pointLight position={[2, 2.5, Z + 4]} intensity={30} distance={14} color="#e8edf5" />
       <pointLight position={[-3, -1, Z - 2]} intensity={10} distance={10} color="#36F3D6" />
+      <LightPortal x={narrow ? 0 : 0.55} reduced={reduced} />
       {/* a low plinth the objects hover above */}
       <mesh position={[narrow ? 0 : 0.55, -1.45, Z - 0.3]} material={mats().obsidian}>
         <cylinderGeometry args={[1.6, 1.7, 0.1, 64]} />

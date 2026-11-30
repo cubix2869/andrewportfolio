@@ -20,6 +20,7 @@ const PIANO_STATION = STATION_IDS.indexOf('piano');
 // the belt circles the visitor's viewpoint at the piano stop, a little above eye level
 const RING_R = 3.7;
 const RING_UP = 0.0;
+const ROW_GAP = 0.44;
 const SPEED = 0.07; // radians per second
 
 const ease = (cur: number, to: number, k: number, dt: number) => cur + (to - cur) * (1 - Math.exp(-k * dt));
@@ -134,7 +135,11 @@ const playShape = (() => {
 })();
 
 /** Shared belt state: its turn angle, and whether a card is held under the cursor. */
-const belt = { angle: 0, hovering: 0, vel: 0, drag: false, x: 0, moved: 0 };
+/** The belt's resting angle: Étude Op. 10 No. 1 straight ahead, the rest in their usual order around it. */
+const FIRST = Math.max(0, REPERTOIRE.findIndex((p) => p.endsWith('Op. 10 No. 1')));
+// one slot right of dead ahead, which is where the open view beside the piano panel sits
+const START = Math.PI - (FIRST / REPERTOIRE.length) * Math.PI * 2 - 0.39;
+const belt = { angle: START, hovering: 0, vel: 0, drag: false, x: 0, moved: 0 };
 
 interface PlateProps {
   piece: string | null;
@@ -168,7 +173,9 @@ function Plate({ piece, slot, count, playing, center, visible }: PlateProps) {
     const a = belt.angle + (slot / count) * Math.PI * 2;
     // gentle wave along the belt so it reads as a moving band, not a fixed ring
     const wave = reduced ? 0 : Math.sin(a * 3 + clock.elapsedTime * 0.4) * 0.05;
-    g.position.set(center.x + Math.sin(a) * RING_R, center.y + RING_UP + wave, center.z + Math.cos(a) * RING_R);
+    // two tiers: neighbours alternate rows, so a long list fits around the ring without overlapping
+    const row = slot % 2 ? -ROW_GAP : 0;
+    g.position.set(center.x + Math.sin(a) * RING_R, center.y + RING_UP + row + wave, center.z + Math.cos(a) * RING_R);
     eye.set(center.x, center.y + RING_UP * 0.35, center.z);
     g.lookAt(eye);
     const h = hover.current ? 1 : 0;
@@ -359,6 +366,11 @@ export default function Repertoire() {
     const d = Math.abs(live.station - PIANO_STATION);
     // the belt fades in as you arrive at the piano and away as you leave
     visible.current = ease(visible.current, Math.max(0, Math.min(1, 1 - (d - 0.3) / 0.35)), 6, dt);
+    // out of sight, the belt rewinds so every visit starts at the first piece, straight ahead
+    if (visible.current < 0.01 && !belt.drag) {
+      belt.angle = START;
+      belt.vel = 0;
+    }
     // turn slowly; pause while a card is under the cursor
     if (!belt.drag) {
       // a flick keeps the belt coasting, then it settles back to its slow turn

@@ -16,7 +16,7 @@ import {
   type Vec3,
 } from "@/lib/cubeLogic";
 import { STICKER, mats } from "@/lib/materials";
-import { playClick } from "@/lib/audio";
+import { playClick, hoverIn, hoverOut } from "@/lib/audio";
 
 const SPACING = 1.02;
 /** The cube rests flat on a face, turned this far about the vertical so two sides show. */
@@ -144,6 +144,9 @@ class Helix extends THREE.Curve<THREE.Vector3> {
  */
 let coreParts: {
   geos: THREE.BufferGeometry[];
+  /** the hub as eight curved shell pieces, and the direction each one flies off in */
+  shells: { geo: THREE.BufferGeometry; dir: THREE.Vector3 }[];
+  shellMat: THREE.Material;
   plastic: THREE.Material;
   steel: THREE.Material;
   spring: THREE.Material;
@@ -200,7 +203,28 @@ function coreGeometry() {
     0,
   );
   const slot = new THREE.BoxGeometry(0.1, 0.012, 0.016).translate(0, 0.8, 0);
+  // the hub splits into eight octant shells
+  const shells: { geo: THREE.BufferGeometry; dir: THREE.Vector3 }[] = [];
+  for (let a = 0; a < 4; a++)
+    for (let b = 0; b < 2; b++) {
+      const phi0 = (a * Math.PI) / 2;
+      const th0 = (b * Math.PI) / 2;
+      const pc = phi0 + Math.PI / 4;
+      const tc = th0 + Math.PI / 4;
+      shells.push({
+        geo: new THREE.SphereGeometry(0.27, 14, 10, phi0, Math.PI / 2, th0, Math.PI / 2),
+        dir: new THREE.Vector3(
+          -Math.cos(pc) * Math.sin(tc),
+          Math.cos(tc),
+          Math.sin(pc) * Math.sin(tc),
+        ).normalize(),
+      });
+    }
+  const shellMat = plastic.clone();
+  shellMat.side = THREE.DoubleSide;
   return (coreParts = {
+    shells,
+    shellMat,
     geos: [hub, arm, collar, shaft, coil, washer, head, slot],
     plastic,
     steel,
@@ -237,8 +261,9 @@ const sm = (a: number, b: number, x: number) => {
 };
 
 function CoreMechanism() {
-  const { geos, plastic, steel, spring } = coreGeometry();
-  const [hub, arm, collar, shaft, coil, washer, head, slot] = geos;
+  const { geos, shells, shellMat, plastic, steel, spring } = coreGeometry();
+  const [, arm, collar, shaft, coil, washer, head, slot] = geos;
+  const shellRefs = useRef<(THREE.Mesh | null)[]>([]);
   const screws = useRef<(THREE.Group | null)[]>([]);
   const washers = useRef<(THREE.Group | null)[]>([]);
   const coils = useRef<(THREE.Group | null)[]>([]);
@@ -249,8 +274,17 @@ function CoreMechanism() {
     const unscrew = sm(0, 0.45, k);
     // 2. then washers and springs spring free and drift off
     const loose = sm(0.35, 0.8, k);
-    // 3. finally the arms slide off the hub
-    const apart = sm(0.6, 1, k);
+    // 3. then the arms slide off the hub
+    const apart = sm(0.55, 0.9, k);
+    // 4. and the hub itself breaks open, one shell piece after another
+    for (let i = 0; i < shells.length; i++) {
+      const m = shellRefs.current[i];
+      if (!m) continue;
+      const open = sm(0.3 + i * 0.035, 0.62 + i * 0.012, k);
+      m.position.copy(shells[i].dir).multiplyScalar(open * 0.42);
+      m.rotation.set(open * 0.5 * shells[i].dir.z, open * 0.6 * shells[i].dir.x, open * 0.4 * shells[i].dir.y);
+    }
+
     for (let i = 0; i < ARM_ROT.length; i++) {
       const sc = screws.current[i];
       if (sc) {
@@ -266,12 +300,15 @@ function CoreMechanism() {
         c.position.y = loose * 0.4;
       }
       const ar = arms.current[i];
-      if (ar) ar.position.y = apart * 0.32;
+      if (ar) ar.position.y = apart * 0.6;
     }
   });
   return (
     <group>
-      <mesh geometry={hub} material={plastic} />
+      {shells.map((sh, i) => (
+        <mesh key={i} ref={(el) => void (shellRefs.current[i] = el)} geometry={sh.geo} material={shellMat} />
+      ))}
+
       {ARM_ROT.map((r, i) => (
         <group key={i} rotation={r}>
           <group ref={(el) => void (arms.current[i] = el)}>
@@ -628,7 +665,7 @@ export default function RubiksCube({ altSkin = false }: Props) {
       );
       core.current.visible = vis > 0.02;
       // flying in toward the core takes it apart: screws out, springs free, arms off
-      coreTear.k = sm(0.12, 0.34, s);
+      coreTear.k = sm(0.1, 0.32, s);
       core.current.scale.setScalar(0.5 + vis * 0.5);
       core.current.quaternion.copy(cs0.q);
     }
@@ -939,8 +976,11 @@ export default function RubiksCube({ altSkin = false }: Props) {
   }, [camera, canvas, tmp]);
 
   const setCursor = (c: string) => () => {
-    if (useWorld.getState().mode === "cube" || live.station < 0.3)
+    if (useWorld.getState().mode === "cube" || live.station < 0.3) {
       canvas.style.cursor = c;
+      if (c) hoverIn("cube");
+    }
+    if (!c) hoverOut("cube");
   };
 
   const altOn = altSkin;

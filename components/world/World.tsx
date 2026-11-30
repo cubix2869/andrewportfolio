@@ -57,7 +57,7 @@ export default function World() {
       <ZoneGate center={0} range={45}>
         <Arrival />
       </ZoneGate>
-      <Tunnel from={-5} to={-37} colorA="#36F3D6" colorB="#8E9AAA" />
+      <Tunnel from={-5} to={-37} colorA="#36F3D6" colorB="#8E9AAA" floorY={-1.9} />
       <ZoneGate center={FOCUS.about[2]} range={45}>
         <Introduction />
       </ZoneGate>
@@ -67,8 +67,7 @@ export default function World() {
       ))}
 
       <Tunnel from={-62} to={-70} colorA="#8E9AAA" colorB="#5CF2C0" sides={6} spacing={1.4} profile={() => 3.1} floaters={16} />
-      {/* flares out at both ends so it meets the halls with no dark gap around it */}
-      <Tunnel from={-99} to={-109} colorA="#5CF2C0" colorB="#CA7CFF" sides={8} spacing={1.0} profile={(u) => 3.1 + Math.pow(Math.abs(u - 0.5) * 2, 2.2) * 3.4} floaters={24} />
+      <Tunnel from={-100} to={-108} colorA="#5CF2C0" colorB="#CA7CFF" sides={6} spacing={1.4} profile={() => 3.1} floaters={16} />
       <ZoneGate center={-84} range={45} skeleton={[[0, -0.5, -84]]}>
         <Lab />
       </ZoneGate>

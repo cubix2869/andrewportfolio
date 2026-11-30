@@ -34,7 +34,7 @@ export const person = {
   name: 'Andrew Song',
   school: 'University of Toronto',
   program: 'Engineering Science',
-  heroLine: 'Engineering Science at the University of Toronto.',
+  heroLine: 'Engineering Science student at the University of Toronto.',
   heroSub: 'Building across software, hardware, and healthcare.',
   about: 'I like building prototypes and technology from my random 3am ideas.',
   aboutMore: 'In my free time, I enjoy cubing, chess, piano, guitar, and playing badminton with friends.',
@@ -58,7 +58,7 @@ export const badminton = {
 /** Andrew's chess numbers, as he gave them (2026-11-30). */
 export const chess = {
   stats: [
-    { value: '2541', label: 'Peak bullet rating' },
+    { value: '2541', label: 'Bullet rating' },
     { value: '#41', label: 'Ultrabullet, worldwide' },
     { value: '2360', label: 'Ultrabullet rating' },
     { value: '55,000', label: 'Games played' },
@@ -102,9 +102,25 @@ export const piano = {
     'Platti, Sonata II in C major, Op. 1 No. 2',
     'Krebs, Suite No. 1 in D major',
     'Dussek, Sonatina in E-flat major',
+    'Beethoven, “Moonlight” Sonata, 1st movement',
+    'Rachmaninoff, Prelude, C-sharp minor, Op. 3 No. 2',
+    'Rachmaninoff, Prelude, G minor, Op. 23 No. 5',
+    'Liszt, La Campanella',
+    'Chopin, Polonaise in A-flat major, Op. 53',
+    'Liszt, Liebestraum No. 3',
+    'Liszt, Paganini Étude No. 6, S. 141',
+    'Tchaikovsky, October, The Seasons, Op. 37a',
+    'Chopin, Nouvelle Étude No. 1 in F minor',
+    'Schumann, Aufschwung, Op. 12 No. 2',
+    'Mozart, Sonata No. 16 in C major, K. 545',
+    'Mozart, Rondo alla Turca',
+    'Clementi, Sonatina in C major, Op. 36 No. 1',
+    'Bach, Prelude and Fugue in B-flat minor, BWV 867',
+    'Debussy, Arabesque No. 1, L. 66',
+    'Satie, Gymnopédie No. 1',
   ],
   /** also on the self-playing keyboard */
-  extra: ['Chopin, Fantaisie-Impromptu, Op. 66', 'Chopin, Étude Op. 10 No. 12'],
+  extra: ['Beethoven, “Moonlight” Sonata, 3rd movement', 'Chopin, Étude Op. 10 No. 12'],
   /** Spotify playlist ids (the embed shows each playlist's own name and cover) */
   spotify: ['6ihla1u9l0VaOOSzPue1lV', '0K76gzdv2ARRfDejzb4DJj'],
 };
@@ -147,9 +163,10 @@ export const projects: Project[] = [
     problem:
       'Millions of people with diabetes must prick their fingers to monitor blood glucose, making routine testing painful and invasive. This project investigates a non-invasive alternative by using glucose concentrations in tears and sweat as proxies for blood glucose levels.',
     details: [
-      'Used CIELAB colorimetric analysis on glucose oxidase testing strips, recording the strip colours produced by glucose concentrations that simulate those found in tears and sweat.',
-      'Trained an AI model on those colours to predict a user’s blood glucose concentration from a hex colour input, such as a phone-camera photo of a strip.',
-      'Offers a non-invasive monitoring method for people with diabetes, and supports future technologies such as glucose-monitoring contact lenses, sweat patches and biosensitive tattoos.',
+      'You photograph a test strip and the model reads its colour to estimate your blood glucose.',
+      'I trained it on strip colours from glucose levels like those in tears and sweat, measured in CIELAB.',
+      'It predicts with an R² of 0.948.',
+      'The same idea could work in contact lenses, sweat patches or skin sensors.',
     ],
     tech: ['Python', 'Computer vision', 'AutoCAD', 'Machine learning', 'Kaggle', 'CIELAB'],
     links: [],
@@ -160,13 +177,13 @@ export const projects: Project[] = [
     name: 'Assistive biomedical devices',
     zone: 'biomedical',
     summary:
-      'CAD-designed, 3D-printed assistive devices, including grip aids, IV wedges and post-carpal-tunnel-release splints. More than 11 were donated.',
+      'CAD-designed, 3D-printed assistive devices, including grip aids, IV wedges and post-carpal-tunnel-release splints. 11 were donated.',
     problem:
       'Small accessibility aids are often expensive or hard to find in the right size. Printing them lets the design fit the person.',
     details: [
-      'Designed devices in CAD and fabricated them with 3D printing.',
-      'Built grip-assistance devices, IV wedges and post-carpal-tunnel-release splints, among other prototypes.',
-      'Over 11 devices were donated.',
+      'Grip aids, IV wedges and splints for after carpal tunnel surgery.',
+      'I design each one in CAD and 3D print it to fit.',
+      '11 have been donated.',
     ],
     tech: ['CAD', '3D printing'],
     links: [],
@@ -174,15 +191,15 @@ export const projects: Project[] = [
   },
   {
     slug: 'endocrine-model',
-    name: 'Arduino endocrine system model',
+    name: 'Artificial pancreas',
     zone: 'biomedical',
     summary:
-      'A physical model of blood-glucose regulation: a sensor, an Arduino controller and pumps forming a feedback loop.',
+      'An Arduino model of the endocrine system that keeps blood sugar in check with insulin, using pumps, tubing and water.',
     problem:
       'Feedback loops in the body are easy to describe and hard to picture. A working model makes the loop visible.',
     details: [
-      'Combined biology, electronics, programming and mechanical prototyping in one build.',
-      'An Arduino reads a sensor and drives a pump to bring the simulated level back toward a set point.',
+      'Water running through tubing plays the bloodstream, and a voltage stands in for blood sugar.',
+      'When that level climbs, the Arduino switches on pumps that send “insulin” into the loop and bring it back down, the way a pancreas would.',
     ],
     tech: ['Arduino', 'C++'],
     links: [],
@@ -197,7 +214,11 @@ export const projects: Project[] = [
     zone: 'workshop',
     summary: 'An AI-powered iOS app for identifying fish and tracking catches.',
     problem: 'Anglers want to know what they caught and keep a log without typing it all in.',
-    details: ['Fish identification from photos.', 'Catch tracking on iOS.'],
+    details: [
+      'Snap a photo and it tells you the species.',
+      'Log each catch with its weight and keep track of your stats.',
+      'Compete live against other anglers, build a fish collection, and earn badges and rewards.',
+    ],
     tech: ['iOS', 'Image classification', 'Machine learning'],
     image: { src: 'shots/findex-signin.png', alt: 'FinDex AI sign-in screen: “Your pocket fishing companion”', width: 680, height: 1404 },
     links: [],
@@ -357,4 +378,4 @@ export const sections = [
 export type SectionId = (typeof sections)[number]['id'];
 
 /** Set NEXT_PUBLIC_SITE_URL to the deployed domain for correct OG/sitemap URLs. */
-export const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+export const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.andrewsong.me';

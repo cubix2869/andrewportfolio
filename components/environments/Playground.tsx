@@ -14,7 +14,7 @@ import { useDiscovery } from '@/stores/discoveryStore';
 import { live, useWorld } from '@/stores/worldStore';
 import { onNote, pianoKeys, pressed, releaseNote, triggerNote } from '@/lib/piano';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
-import { playClick, playChime } from '@/lib/audio';
+import { playClick, playChime, hoverIn, hoverOut } from '@/lib/audio';
 import Badminton from './Badminton';
 import Repertoire from './Repertoire';
 
@@ -267,8 +267,12 @@ function ChessBoard() {
               onPointerOver={(e) => {
                 e.stopPropagation();
                 document.body.style.cursor = 'pointer';
+                hoverIn('chess');
               }}
-              onPointerOut={() => (document.body.style.cursor = '')}
+              onPointerOut={() => {
+                document.body.style.cursor = '';
+                hoverOut('chess');
+              }}
             >
               <planeGeometry args={[SQ, SQ]} />
             </mesh>
@@ -315,8 +319,12 @@ function ChessBoard() {
             onPointerOver={(e) => {
               e.stopPropagation();
               document.body.style.cursor = p.color === 'w' ? 'grab' : 'pointer';
+              hoverIn('chess');
             }}
-            onPointerOut={() => !drag.current.moved && (document.body.style.cursor = '')}
+            onPointerOut={() => {
+              if (!drag.current.moved) document.body.style.cursor = '';
+              hoverOut('chess');
+            }}
           >
             <ChessPiece {...p} drag={drag} from={lastMove && lastMove.to === p.square ? lastMove.from : undefined} />
           </group>
@@ -564,6 +572,7 @@ function Piano() {
   const enter = (midi: number) => (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
     document.body.style.cursor = 'pointer';
+    hoverIn('piano');
     if (down.current.size && !down.current.has(midi) && e.buttons) {
       down.current.forEach((m) => releaseNote(m));
       down.current.clear();
@@ -596,7 +605,10 @@ function Piano() {
               material={k.black ? mats().graphite : mats().ceramic}
               onPointerDown={press(k.midi)}
               onPointerOver={enter(k.midi)}
-              onPointerOut={() => (document.body.style.cursor = '')}
+              onPointerOut={() => {
+                document.body.style.cursor = '';
+                hoverOut('piano');
+              }}
             >
               <boxGeometry args={k.black ? [WHITE_W * 0.56, 0.08, len] : [WHITE_W * 0.94, 0.06, len]} />
             </mesh>
