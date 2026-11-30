@@ -7,7 +7,6 @@ import { FOCUS, STATION_IDS } from '@/lib/cameraPaths';
 import { setPianoLevel } from '@/lib/audio';
 import { live } from '@/stores/worldStore';
 import { REPERTOIRE, excerptFor, onDemoChange, playDemo, splitPiece, stopDemo } from '@/lib/pianoDemo';
-import { onNote } from '@/lib/piano';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 
 
@@ -254,70 +253,6 @@ function Plate({ piece, slot, count, playing, center, visible }: PlateProps) {
   );
 }
 
-const MAX_STREAKS = 260;
-
-/** Notes that sound anywhere rise as light along the corridor, placed by pitch. */
-function NoteRain({ x0, width, y0, from, to }: { x0: number; width: number; y0: number; from: number; to: number }) {
-  const mesh = useRef<THREE.InstancedMesh>(null);
-  const reduced = useReducedMotion();
-  const st = useMemo(
-    () => ({
-      x: new Float32Array(MAX_STREAKS),
-      y: new Float32Array(MAX_STREAKS),
-      z: new Float32Array(MAX_STREAKS),
-      v: new Float32Array(MAX_STREAKS),
-      len: new Float32Array(MAX_STREAKS),
-      life: new Float32Array(MAX_STREAKS),
-      next: 0,
-    }),
-    [],
-  );
-  const m4 = useMemo(() => new THREE.Matrix4(), []);
-  const col = useMemo(() => new THREE.Color(), []);
-
-  useEffect(() => {
-    if (reduced) return;
-    return onNote((e) => {
-      if (!e.on) return;
-      const i = st.next;
-      st.next = (st.next + 1) % MAX_STREAKS;
-      const p = (e.midi - 21) / 87;
-      st.x[i] = x0 + (p - 0.5) * width + (Math.random() - 0.5) * 0.03;
-      st.z[i] = from + Math.random() * (to - from);
-      st.y[i] = y0;
-      st.v[i] = 1.2 + e.velocity * 1.6;
-      st.len[i] = 0.25 + e.velocity * 0.6;
-      st.life[i] = 1;
-      if (mesh.current) mesh.current.setColorAt(i, col.copy(ICE).lerp(SKY, p));
-      if (mesh.current?.instanceColor) mesh.current.instanceColor.needsUpdate = true;
-    });
-  }, [reduced, st, from, to, col, x0, width, y0]);
-
-  useFrame((_, dt) => {
-    const m = mesh.current;
-    if (!m) return;
-    for (let i = 0; i < MAX_STREAKS; i++) {
-      if (st.life[i] <= 0) {
-        m4.makeScale(0, 0, 0);
-      } else {
-        st.y[i] += st.v[i] * dt;
-        st.life[i] -= dt * 0.32;
-        const s = Math.max(0, st.life[i]);
-        m4.makeScale(s, st.len[i], s).setPosition(st.x[i], st.y[i] + st.len[i] / 2, st.z[i]);
-      }
-      m.setMatrixAt(i, m4);
-    }
-    m.instanceMatrix.needsUpdate = true;
-  });
-
-  return (
-    <instancedMesh ref={mesh} args={[undefined, undefined, MAX_STREAKS]} frustumCulled={false} raycast={() => null}>
-      <boxGeometry args={[0.018, 1, 0.018]} />
-      <meshBasicMaterial transparent opacity={0.85} blending={THREE.AdditiveBlending} toneMapped={false} depthWrite={false} />
-    </instancedMesh>
-  );
-}
-
 /**
  * The repertoire, compact, at the piano: two tiered stacks of glass cards above the keyboard.
  * Cards that can play send the piece to the keyboard, and the notes rise as light behind them.
@@ -403,7 +338,6 @@ export default function Repertoire() {
         <Plate key={p ?? 'header'} piece={p} slot={i} count={cards.length} playing={playing} center={center} visible={visible} />
       ))}
       <Title center={center} visible={visible} />
-      <NoteRain x0={fx + 0.35} width={2.6} y0={-0.75} from={fz - 2.3} to={fz - 3.4} />
       <pointLight position={[fx + 0.4, 1.4, fz - 1.2]} intensity={3} distance={6} color={SKY} />
     </group>
   );

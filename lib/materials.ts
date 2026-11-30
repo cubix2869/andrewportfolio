@@ -47,11 +47,15 @@ export function mats() {
 
 /** Standard (Western) colour scheme: white opposite yellow, green opposite blue, red opposite orange. */
 export const STICKER: Record<string, string> = {
-  // full, true cube colours; the red leans warm so the cool room light can't push it toward pink
-  U: '#F4F6F8',
-  D: '#FFD000',
-  F: '#009B48',
-  B: '#0046AD',
-  R: '#D41208',
-  L: '#FF6A00',
+  // the original classic cube colours (Andrew's pick, 2026-11-30); the red leans warm so the cool
+  // room light can't push it toward pink
+  U: '#F4F6F8', // white
+  D: '#FFD000', // yellow
+  F: '#00B050', // green
+  B: '#0046AD', // blue
+  R: '#E0200A', // red
+  L: '#FF6A00', // orange
 };
+
+/** Obsidian black titanium for the cube body (Andrew's palette). */
+export const CUBE_BODY = '#030304';

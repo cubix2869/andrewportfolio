@@ -65,6 +65,12 @@ export default function CameraRig() {
       }
       // once a game is under way (or a piece is picked up) the camera leans in over the board
       const ch = useChess.getState();
+      // leaving the chess stop ends the "in a game" state: coming back shows the board and stats
+      // from the normal view until a piece is touched again (the position itself is kept)
+      if (Math.abs(live.station - CHESS) > 0.6) {
+        if (live.playedAt.chess) live.playedAt.chess = 0;
+        if (ch.selected) useChess.setState({ selected: null, targets: [] });
+      }
       // (a game saved from an earlier visit doesn't count until you touch a piece again)
       const playing =
         Math.abs(live.station - CHESS) < 0.35 &&
@@ -85,8 +91,9 @@ export default function CameraRig() {
       const pz = pianoZoom.current;
       live.pianoZoom = pz;
       if (pz > 0.001) {
-        tmp.tgt.lerp(KEYS, pz * 0.6);
-        tmp.pos.lerp(tmp.tgt, pz * 0.42);
+        tmp.tgt.lerp(KEYS, pz * 0.65);
+        // close enough that the keyboard fills more of the view while playing
+        tmp.pos.lerp(tmp.tgt, pz * 0.54);
         tmp.pos.y += pz * 0.35;
       }
       const atCourt = Math.abs(live.station - BADMINTON) < 0.35 && now - live.playedAt.badminton < LINGER.badminton;
@@ -94,7 +101,7 @@ export default function CameraRig() {
       const cz = courtZoom.current;
       if (cz > 0.001) {
         tmp.tgt.lerp(COURT, cz * 0.5);
-        tmp.pos.lerp(tmp.tgt, cz * 0.3);
+        tmp.pos.lerp(tmp.tgt, cz * 0.42);
         tmp.pos.y += cz * 0.5;
       }
     }

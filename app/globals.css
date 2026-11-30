@@ -1503,6 +1503,15 @@ html.cube-mode .hero .panel {
   filter: blur(4px);
   pointer-events: none;
 }
+/* the "Piano" heading steps aside with the media while the visitor plays */
+#piano .panel > h2 {
+  transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out), filter 240ms var(--ease-out);
+}
+#piano .panel:has(.piano-media[data-hidden='true']) > h2 {
+  opacity: 0;
+  transform: translateY(6px) scale(0.98);
+  filter: blur(4px);
+}
 /* chess: the stats step aside while a game is on */
 .chess-info {
   transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out), filter 240ms var(--ease-out);

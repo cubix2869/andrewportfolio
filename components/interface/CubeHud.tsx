@@ -79,6 +79,8 @@ export default function CubeHud() {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      // any key while solving counts as the visitor being busy with the cube (pauses its idle show)
+      live.cubeHitAt = performance.now();
       if (e.key === 'Escape') return exitCubeMode();
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -106,11 +108,11 @@ export default function CubeHud() {
         if (m) useCube.getState().turn(m);
       }
     };
-    // scrolling or double-clicking the background leaves puzzle mode
-    let wheel = 0;
+    // double-clicking the background (or Escape, or the close button) leaves puzzle mode. Scrolling
+    // no longer does: a stray trackpad swipe while solving used to drop out of the puzzle and its
+    // momentum then carried the page several sections forward. The page stays put while solving.
     const onWheel = (e: WheelEvent) => {
-      wheel += Math.abs(e.deltaY);
-      if (wheel > 60) exitCubeMode();
+      e.preventDefault();
     };
     const onDbl = (e: MouseEvent) => {
       if ((e.target as HTMLElement)?.closest?.('.cube-hud')) return;
@@ -118,7 +120,7 @@ export default function CubeHud() {
       exitCubeMode();
     };
     window.addEventListener('keydown', onKey);
-    window.addEventListener('wheel', onWheel, { passive: true });
+    window.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('dblclick', onDbl);
     return () => {
       window.removeEventListener('keydown', onKey);

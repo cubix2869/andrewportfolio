@@ -357,6 +357,65 @@ function ChessBoard() {
 /* ------------------------------ piano ------------------------------ */
 
 const BARS = 96;
+
+/**
+ * Misty light columns: each bar is a soft cylinder of glowing air. Brightest through its core,
+ * feathered at the edges and ends, with slow noise drifting upward through it like vapour.
+ * One shader for the bright core and (with uHalo) the wide, faint haze around it.
+ */
+const MIST_VERT = /* glsl */ `
+  varying vec3 vLocal;
+  varying vec3 vWorld;
+  varying vec3 vN;
+  varying vec3 vV;
+  varying vec3 vCol;
+  void main() {
+    vLocal = position;
+    vCol = vec3(1.0);
+    #ifdef USE_INSTANCING_COLOR
+      vCol = instanceColor;
+    #endif
+    vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    vWorld = wp.xyz;
+    vec4 mv = viewMatrix * wp;
+    vN = normalize(normalMatrix * mat3(instanceMatrix) * normal);
+    vV = normalize(-mv.xyz);
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+const MIST_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uHalo;
+  varying vec3 vLocal;
+  varying vec3 vWorld;
+  varying vec3 vN;
+  varying vec3 vV;
+  varying vec3 vCol;
+  float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float noise(vec3 x) {
+    vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+  }
+  void main() {
+    // looking through the middle of the column crosses the most glowing air
+    float facing = abs(dot(normalize(vN), normalize(vV)));
+    // a crisp, well-defined body (the halo stays softer and wider)
+    float body = mix(smoothstep(0.08, 0.55, facing), pow(facing, 2.6), uHalo);
+    // a thin, sharp filament of light down the centre of each column
+    float filament = (1.0 - uHalo) * pow(facing, 14.0);
+    // ends: a clean leading edge, a gentle fade at the tail
+    float ends = smoothstep(0.5, 0.44, abs(vLocal.y));
+    // fine vapour drifting upward: small scale and low contrast so it reads as texture, not blotches
+    vec3 q = vWorld * vec3(16.0, 6.0, 16.0) - vec3(0.0, uTime * 2.2, 0.0);
+    float n = noise(q) * 0.6 + noise(q * 2.3 + 7.0) * 0.4;
+    float mist = mix(0.72 + 0.4 * n, 0.25 + 0.9 * n, uHalo);
+    float a = (body * mist + filament * 1.4) * ends;
+    // a hot, near-white core that tints toward the note colour at the edges
+    vec3 col = mix(vCol, vec3(dot(vCol, vec3(0.33))) * 1.6 + vCol * 0.4, (1.0 - uHalo) * pow(facing, 5.0) * 0.7);
+    gl_FragColor = vec4(col * a * mix(0.85, 0.35, uHalo), 1.0);
+  }
+`;
 const SPARKS = 360;
 const RISE = 0.85; // how fast the light bars travel up, units per second
 const TOP = 2.4; // bars fade out by this height
@@ -384,6 +443,23 @@ function Piano() {
   // and springs back on release (angle and angular velocity per key)
   const action = useMemo(() => keys.map(() => ({ a: 0, v: 0 })), [keys]);
   const barMesh = useRef<THREE.InstancedMesh>(null);
+  const mistMats = useMemo(
+    () =>
+      [0, 1].map(
+        (halo) =>
+          new THREE.ShaderMaterial({
+            vertexShader: MIST_VERT,
+            fragmentShader: MIST_FRAG,
+            uniforms: { uTime: { value: 0 }, uHalo: { value: halo } },
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+            toneMapped: false,
+          }),
+      ),
+    [],
+  );
   const glowMesh = useRef<THREE.InstancedMesh>(null);
   const sparkRef = useRef<THREE.Points>(null);
   const light = useRef<THREE.PointLight>(null);
@@ -411,14 +487,16 @@ function Piano() {
   }, []);
   const sparkTex = useMemo(() => {
     const c = document.createElement('canvas');
-    c.width = c.height = 32;
+    c.width = c.height = 64;
     const g = c.getContext('2d')!;
-    const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    // a crisp bright point with a short falloff, so motes read as sharp specks rather than smudges
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
     gr.addColorStop(0, 'rgba(255,255,255,1)');
-    gr.addColorStop(0.3, 'rgba(255,255,255,0.6)');
+    gr.addColorStop(0.18, 'rgba(255,255,255,0.85)');
+    gr.addColorStop(0.45, 'rgba(255,255,255,0.18)');
     gr.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = gr;
-    g.fillRect(0, 0, 32, 32);
+    g.fillRect(0, 0, 64, 64);
     return new THREE.CanvasTexture(c);
   }, []);
 
@@ -451,11 +529,11 @@ function Piano() {
         if (prev && prev.end === null) prev.end = now;
         const u = (e.midi - 21) / 87;
         const c = new THREE.Color().setHSL(0.47 + u * 0.33, 0.95, k.black ? 0.62 : 0.58);
-        const bar: Bar = { midi: e.midi, x: keyX(k), w: k.black ? WHITE_W * 0.5 : WHITE_W * 0.78, start: now, end: null, color: c, live: true };
+        const bar: Bar = { midi: e.midi, x: keyX(k), w: k.black ? WHITE_W * 1.35 : WHITE_W * 1.7, start: now, end: null, color: c, live: true };
         bars.current.push(bar);
         if (bars.current.length > BARS) bars.current.shift();
         held.current.set(e.midi, bar);
-        emit(bar.x, BASE_Y, c, 6 + Math.round(e.velocity * 10), bar.w);
+        emit(bar.x, BASE_Y, c, 10 + Math.round(e.velocity * 14), bar.w);
       } else {
         const b = held.current.get(e.midi);
         if (b && b.end === null) b.end = now;
@@ -485,8 +563,9 @@ function Piano() {
       if (!m) return;
       const st = action[i];
       const down = pressed.has(k.midi);
-      // a white key's front dips about 10 mm, a black key's a little less, over a shorter lever
-      const depth = k.black ? 0.085 : 0.062;
+      // the front dips by about a third of the key's height: it reads as pressed into the keybed
+      // while its top stays in view above the front rail
+      const depth = k.black ? 0.032 : 0.024;
       for (let n = 0; n < steps; n++) {
         if (down) {
           // finger force drives the key down fast
@@ -520,6 +599,7 @@ function Piano() {
     keyMeshes.current.forEach((m) => m && (m.instanceMatrix.needsUpdate = true));
     live.note.energy *= Math.exp(-dt * 2.5);
 
+    mistMats.forEach((m) => (m.uniforms.uTime.value = reduced ? 0 : now));
     // light bars: grow from the key while it's held, then float up and fade
     const bm = barMesh.current;
     const gm = glowMesh.current;
@@ -534,18 +614,21 @@ function Piano() {
         const cy = BASE_Y + bottom + h / 2;
         dummy.position.set(b.x, cy, BAR_Z);
         dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(b.w, h, 0.02);
+        // round columns: as deep as they are wide, so they read as 3D from any angle
+        dummy.scale.set(b.w, h, b.w);
         dummy.updateMatrix();
         bm.setMatrixAt(n, dummy.matrix);
-        col.copy(b.color).multiplyScalar(0.35 + 0.95 * fade);
+        col.copy(b.color).multiplyScalar(0.3 + 0.6 * fade);
         bm.setColorAt(n, col);
-        dummy.scale.set(b.w * 2.4, h + 0.08, 0.02);
+        dummy.scale.set(b.w * 1.8, h + 0.08, b.w * 1.8);
         dummy.updateMatrix();
         gm.setMatrixAt(n, dummy.matrix);
-        col.copy(b.color).multiplyScalar(0.28 * fade);
+        col.copy(b.color).multiplyScalar(0.85 * fade);
         gm.setColorAt(n, col);
-        // a held note keeps throwing off a few sparks
-        if (b.end === null && !reduced && Math.random() < dt * 14) emit(b.x, BASE_Y + 0.02, b.color, 1, b.w);
+        // a held note keeps shedding glowing motes; released ones leave a thinner trail
+        if (!reduced && Math.random() < dt * (b.end === null ? 26 : 6 * fade)) {
+          emit(b.x, b.end === null ? BASE_Y + 0.02 : cy + (Math.random() - 0.5) * h, b.color, 1, b.w * 1.6);
+        }
         n++;
         return true;
       });
@@ -666,13 +749,11 @@ function Piano() {
       })}
       {/* light bars rising from the keys, Synthesia style */}
       <group rotation={[-0.42, 0, 0]} position={[0, 0, 0]}>
-        <instancedMesh ref={glowMesh} args={[undefined, undefined, BARS]} frustumCulled={false}>
-          <boxGeometry args={[1, 1, 1]} />
-          <meshBasicMaterial transparent blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} opacity={0.9} />
+        <instancedMesh ref={glowMesh} args={[undefined, undefined, BARS]} frustumCulled={false} material={mistMats[1]} raycast={() => null}>
+          <cylinderGeometry args={[0.5, 0.5, 1, 32, 1, true]} />
         </instancedMesh>
-        <instancedMesh ref={barMesh} args={[undefined, undefined, BARS]} frustumCulled={false}>
-          <boxGeometry args={[1, 1, 1]} />
-          <meshBasicMaterial transparent blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+        <instancedMesh ref={barMesh} args={[undefined, undefined, BARS]} frustumCulled={false} material={mistMats[0]} raycast={() => null}>
+          <cylinderGeometry args={[0.5, 0.5, 1, 32, 1, true]} />
         </instancedMesh>
         <points ref={sparkRef} geometry={sparks.geo} frustumCulled={false}>
           <pointsMaterial size={0.05} map={sparkTex} vertexColors transparent blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} sizeAttenuation />
@@ -686,7 +767,7 @@ function Piano() {
 export default function Playground() {
   return (
     <group>
-      <Hall from={-108} to={-162} accent={ORCHID} width={14} height={7.5} wall="#160f22" floor="#100b18" ribEvery={1.8} lightEvery={3} />
+      <Hall from={-108} to={-162} accent={ORCHID} width={14} height={7.5} wall="#160f22" floor="#100b18" ribEvery={1.8} lightEvery={3} caps={[{ z: -108, r: 3.1 }, { z: -158, r: 3.4 }]} />
       <pointLight position={[2, 3, -118]} intensity={30} distance={16} color="#f3e8ff" />
       <pointLight position={[2, 3, -131]} intensity={24} distance={16} color="#f3e8ff" />
       <pointLight position={[2, 3, -143]} intensity={26} distance={16} color="#f3e8ff" />

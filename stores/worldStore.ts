@@ -22,7 +22,7 @@ export const live = {
   /** set when Andrew starts a solve: turn the cube white-cross-down, green-front first */
   cubeOrient: 0,
   /** last time a pointer went down on the cube (to tell cube clicks from background clicks) */
-  cubeHitAt: 0,
+  cubeHitAt: -1e9,
   /** last time (performance.now) the visitor played the piano or badminton, for the camera lean-in */
   playedAt: { piano: -1e9, badminton: -1e9, chess: -1e9 },
   /** 0..1, how far the camera has leaned in over the chess board */

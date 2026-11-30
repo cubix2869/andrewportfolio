@@ -11,12 +11,15 @@ import { useReducedMotion } from "@/hooks/useReducedMotion";
 import {
   moveFromDrag,
   invert,
+  isSolved,
   type Axis,
   type Move,
   type Vec3,
 } from "@/lib/cubeLogic";
-import { STICKER, mats } from "@/lib/materials";
+import { CUBE_BODY, STICKER, mats } from "@/lib/materials";
 import { playClick, hoverIn, hoverOut } from "@/lib/audio";
+import CubeShadow from "./CubeShadow";
+import { addRim, flatStickerGeometry, studioEnv } from "@/lib/studio";
 
 const SPACING = 1.02;
 /** The cube rests flat on a face, turned this far about the vertical so two sides show. */
@@ -70,21 +73,6 @@ const AXES = [
 const FORMATIONS = ["cube", "exploded", "sphere", "helix"] as const;
 type Formation = (typeof FORMATIONS)[number];
 
-function roundedRectShape(size: number, r: number) {
-  const s = new THREE.Shape();
-  const h = size / 2;
-  s.moveTo(-h + r, -h);
-  s.lineTo(h - r, -h);
-  s.quadraticCurveTo(h, -h, h, -h + r);
-  s.lineTo(h, h - r);
-  s.quadraticCurveTo(h, h, h - r, h);
-  s.lineTo(-h + r, h);
-  s.quadraticCurveTo(-h, h, -h, h - r);
-  s.lineTo(-h, -h + r);
-  s.quadraticCurveTo(-h, -h, -h + r, -h);
-  return s;
-}
-
 /** Formation target for a cubie (by id) — articulated rearrangement, not a mesh crossfade. */
 function formationPos(
   f: Formation,
@@ -116,6 +104,8 @@ function formationPos(
 interface Props {
   /** alternative sticker set unlocked by the Easter egg */
   altSkin?: boolean;
+  /** floor height (in the parent's space) to cast the soft shadow onto */
+  floorY?: number;
 }
 
 /** A coil spring along +Y from y0 to y1. */
@@ -154,7 +144,8 @@ let coreParts: {
 function coreGeometry() {
   if (coreParts) return coreParts;
   const plastic = new THREE.MeshPhysicalMaterial({
-    color: "#1b1f27",
+    // jet-black moulded plastic, like the cubie bodies
+    color: "#040405",
     roughness: 0.42,
     metalness: 0.05,
     clearcoat: 0.5,
@@ -332,7 +323,7 @@ function CoreMechanism() {
   );
 }
 
-export default function RubiksCube({ altSkin = false }: Props) {
+export default function RubiksCube({ altSkin = false, floorY }: Props) {
   const cubies = useCube((s) => s.cubies);
   const mode = useWorld((s) => s.mode);
   const reduced = useReducedMotion();
@@ -343,37 +334,54 @@ export default function RubiksCube({ altSkin = false }: Props) {
   const core = useRef<THREE.Group>(null);
   const cubieRefs = useRef<(THREE.Group | null)[]>([]);
 
+  // the original flat, rounded-square stickers
   const stickerGeo = useMemo(
-    () => new THREE.ShapeGeometry(roundedRectShape(0.84, 0.12), 4),
+    () => flatStickerGeometry(0.84, 0.12),
     [],
   );
+  // soft studio HDRI: large softbox reflections that follow the bevels as the cube turns
+  const env = useMemo(() => studioEnv(gl), [gl]);
   const stickerMats = useMemo(() => {
     const m: Record<string, THREE.MeshPhysicalMaterial> = {};
     for (const [k, c] of Object.entries(STICKER)) {
+      // richly pigmented polished polymer: dielectric, low roughness, a controlled clear coat
+      // the original sticker finish: glossy coat, no studio reflections washing the colour out
       m[k] = new THREE.MeshPhysicalMaterial({
         color: c,
-        roughness: 0.4,
-        clearcoat: 0.3,
-        clearcoatRoughness: 0.3,
-        // the room's violet reflections were tinting the reds pink
-        envMapIntensity: 0.25,
-        // a little of its own colour as light, so the hue stays full under the tinted room lights
+        roughness: 0.28,
+        clearcoat: 1,
+        clearcoatRoughness: 0.2,
         emissive: c,
-        emissiveIntensity: 0.2,
+        emissiveIntensity: 0.06,
+        // a neutral studio env: the room's purple light panel was tinting the red toward pink
+        envMap: env,
+        envMapIntensity: 0.5,
       });
     }
     return m;
-  }, []);
+  }, [env]);
   const altMat = useMemo(() => mats().iridescent, []);
   const bodyMat = useMemo(
     () =>
-      new THREE.MeshStandardMaterial({
-        // black plastic inside and between the stickers
-        color: "#050506",
-        metalness: 0.2,
-        roughness: 0.5,
-      }),
-    [],
+      addRim(
+        // polished jet-black ABS (Andrew's spec)
+        new THREE.MeshPhysicalMaterial({
+          color: CUBE_BODY,
+          metalness: 0,
+          roughness: 0.32,
+          clearcoat: 0.5,
+          clearcoatRoughness: 0.16,
+          ior: 1.5,
+          envMap: env,
+          // low, so the inner faces stay jet black and only the bevels pick up highlights
+          envMapIntensity: 0.1,
+        }),
+        // a faint neutral rim so the silhouette separates from the dark room
+        "#cfe3ff",
+        0.06,
+        3.4,
+      ),
+    [env],
   );
 
   // animation state (refs only: no React renders per frame)
@@ -409,10 +417,10 @@ export default function RubiksCube({ altSkin = false }: Props) {
     from: "cube" as Formation,
     to: "cube" as Formation,
     t: 1,
-    next: 7,
+    next: 14,
     index: 0,
   });
-  const idleTurn = useRef({ next: 4, pending: null as Move | null });
+  const idleTurn = useRef({ next: 8, pending: null as Move | null });
   const assemble = useRef(1); // load-in: starts exploded and assembles
 
   // reset view rotation when leaving cube mode
@@ -508,7 +516,10 @@ export default function RubiksCube({ altSkin = false }: Props) {
     }
 
     // 3. idle behaviour in the arrival chamber
-    const atHome = live.station < 0.2 && !inCube && !live.dragging;
+    // only when the visitor has left it alone for a while and isn't part-way through a solve
+    const quiet = performance.now() - live.cubeHitAt > 20000;
+    const userScrambled = !isSolved(store.cubies) && !idleTurn.current.pending;
+    const atHome = live.station < 0.2 && !inCube && !live.dragging && quiet && !userScrambled;
     const f = formation.current;
     if (!reduced && atHome && !a.move && store.queue.length === 0) {
       f.next -= dt;
@@ -517,7 +528,7 @@ export default function RubiksCube({ altSkin = false }: Props) {
         f.from = f.to;
         f.to = FORMATIONS[f.index];
         f.t = 0;
-        f.next = f.to === "cube" ? 9 : 3.2;
+        f.next = f.to === "cube" ? 18 : 4.5;
       }
       if (f.to === "cube" && f.t >= 1) {
         const it = idleTurn.current;
@@ -526,14 +537,14 @@ export default function RubiksCube({ altSkin = false }: Props) {
           if (it.pending) {
             store.enqueueSilent([invert(it.pending)]);
             it.pending = null;
-            it.next = 5 + Math.random() * 3;
+            it.next = 10 + Math.random() * 5;
           } else {
             const axis = Math.floor(Math.random() * 3) as Axis;
             const layer = ([-1, 1] as const)[Math.floor(Math.random() * 2)];
             const m: Move = { axis, layer, dir: Math.random() > 0.5 ? 1 : -1 };
             store.enqueueSilent([m]);
             it.pending = m;
-            it.next = 1.4;
+            it.next = 2.2;
           }
         }
       }
@@ -543,7 +554,7 @@ export default function RubiksCube({ altSkin = false }: Props) {
       f.to = "cube";
       f.t = reduced ? 1 : 0;
       f.index = 0;
-      f.next = 9;
+      f.next = 18;
     }
     if (
       inCube &&
@@ -554,7 +565,7 @@ export default function RubiksCube({ altSkin = false }: Props) {
       store.enqueueSilent([invert(idleTurn.current.pending)]);
       idleTurn.current.pending = null;
     }
-    if (f.t < 1) f.t = Math.min(1, f.t + dt / 1.6);
+    if (f.t < 1) f.t = Math.min(1, f.t + dt / 2.4);
     const fe =
       f.t < 0.5 ? 4 * f.t * f.t * f.t : 1 - Math.pow(-2 * f.t + 2, 3) / 2;
 
@@ -635,9 +646,9 @@ export default function RubiksCube({ altSkin = false }: Props) {
       if (asm > 0) tmp.p.addScaledVector(tmp.a, asm * 2.2);
       if (open > 0) {
         tmp.b.set(cur.pos[0], cur.pos[1], 0);
-        if (tmp.b.lengthSq() === 0) tmp.b.set(0, c.id % 2 ? 1 : -1, 0);
-        tmp.b.normalize();
-        tmp.p.addScaledVector(tmp.b, open * 3.2);
+        // pieces on the axis (the front and back centres) stay level with their row and only drift
+        // along z, instead of shooting up out of line with the rest
+        if (tmp.b.lengthSq() > 0) tmp.p.addScaledVector(tmp.b.normalize(), open * 3.2);
         tmp.p.z += cur.pos[2] * open * 1.2;
         // spinning the core carries the floating pieces round with it
         tmp.p.applyQuaternion(orbit);
@@ -884,8 +895,10 @@ export default function RubiksCube({ altSkin = false }: Props) {
         // track 1:1 while the pointer is down
         view.current?.rotateOnWorldAxis(AXES[1], dx * 0.008);
         view.current?.rotateOnWorldAxis(TILT_AXIS, dy * 0.008);
-        viewSpin.current.vx = (dx * 0.008 * 1000) / dtm;
-        viewSpin.current.vy = (dy * 0.008 * 1000) / dtm;
+        // release momentum, capped so a quick flick or a jittery click can't send it spinning away
+        const cap = 5;
+        viewSpin.current.vx = THREE.MathUtils.clamp((dx * 0.008 * 1000) / Math.max(dtm, 12), -cap, cap);
+        viewSpin.current.vy = THREE.MathUtils.clamp((dy * 0.008 * 1000) / Math.max(dtm, 12), -cap, cap);
         return;
       }
       const total = tmp.v2.set(ev.clientX - d.start.x, ev.clientY - d.start.y);
@@ -986,6 +999,8 @@ export default function RubiksCube({ altSkin = false }: Props) {
   const altOn = altSkin;
 
   return (
+    <>
+    {floorY !== undefined && <CubeShadow cubies={cubieRefs} floorY={floorY} />}
     <group ref={root}>
       <group ref={view} rotation={[0, REST_YAW, 0]}>
         {/* internal mechanism, revealed when the cube opens */}
@@ -1011,7 +1026,7 @@ export default function RubiksCube({ altSkin = false }: Props) {
             <RoundedBox
               args={[0.98, 0.98, 0.98]}
               radius={0.11}
-              smoothness={3}
+              smoothness={4}
               material={bodyMat}
               userData={{ cubie: c.id }}
               onPointerDown={onDown}
@@ -1043,5 +1058,6 @@ export default function RubiksCube({ altSkin = false }: Props) {
         ))}
       </group>
     </group>
+    </>
   );
 }

@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { addRim, addTileDome, flatStickerGeometry, studioEnv, SHAFT_FRAG, SHAFT_VERT } from '@/lib/studio';
 import { FOCUS, type StationId } from '@/lib/cameraPaths';
 import { goTo } from '@/components/world/ScrollDirector';
-import { mats, STICKER } from '@/lib/materials';
+import { CUBE_BODY, mats, STICKER } from '@/lib/materials';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { useWorld } from '@/stores/worldStore';
 import { enterCubeMode } from '@/components/interface/CubeHud';
@@ -17,6 +17,7 @@ import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { useNarrow } from '@/hooks/useNarrow';
 import { playClick } from '@/lib/audio';
 import Hall from '@/components/world/Hall';
+import { blobMaterial } from '@/components/objects/SoftShadow';
 
 const [, , Z] = FOCUS.about;
 
@@ -30,50 +31,44 @@ const OBJECTS: { id: Interest; mass: number; k: number; torque: number; to: Stat
   { id: 'laptop', mass: 1.6, k: 6, torque: 0.4, to: 'work-lab' },
 ];
 
-function roundedRect(size: number, r: number) {
-  const s = new THREE.Shape();
-  const h = size / 2;
-  s.moveTo(-h + r, -h);
-  s.lineTo(h - r, -h);
-  s.quadraticCurveTo(h, -h, h, -h + r);
-  s.lineTo(h, h - r);
-  s.quadraticCurveTo(h, h, h - r, h);
-  s.lineTo(-h + r, h);
-  s.quadraticCurveTo(-h, h, -h, h - r);
-  s.lineTo(-h, -h + r);
-  s.quadraticCurveTo(-h, -h, -h + r, -h);
-  return s;
-}
-
 let miniCubeAssets: { body: THREE.BufferGeometry; sticker: THREE.BufferGeometry; bodyMat: THREE.Material; stickers: Record<string, THREE.Material> } | null = null;
 function miniAssets() {
   if (miniCubeAssets) return miniCubeAssets;
   const stickers: Record<string, THREE.Material> = {};
-  // the six colours as dark, smoked shades so the cube sits quietly in the dark room
-  const TECH: Record<string, string> = { U: '#4f5a68', D: '#6b5512', F: '#0a4530', B: '#132f5e', R: '#5e1420', L: '#6e320f' };
+  // the same polished-polymer tiles as the hero cube: dielectric, low roughness, controlled clear coat
   for (const k of Object.keys(STICKER)) {
-    const c = TECH[k] ?? STICKER[k as keyof typeof STICKER];
+    const c = STICKER[k as keyof typeof STICKER];
     stickers[k] = new THREE.MeshPhysicalMaterial({
       color: c,
-      roughness: 0.22,
-      metalness: 0.35,
-      clearcoat: 0.7,
-      clearcoatRoughness: 0.18,
+      roughness: 0.28,
+      clearcoat: 1,
+      clearcoatRoughness: 0.2,
       emissive: c,
-      emissiveIntensity: 0.08,
-      envMapIntensity: 0.6,
+      emissiveIntensity: 0.06,
     });
+    stickers[k].userData.env = 0.22;
   }
+  // polished jet-black ABS, as on the hero cube
+  const bodyMat = new THREE.MeshPhysicalMaterial({
+    color: CUBE_BODY,
+    metalness: 0,
+    roughness: 0.3,
+    clearcoat: 0.6,
+    clearcoatRoughness: 0.16,
+    ior: 1.5,
+  });
+  bodyMat.userData.env = 0.1;
+  bodyMat.userData.noRim = true;
   miniCubeAssets = {
     body: new RoundedBoxGeometry(0.98, 0.98, 0.98, 3, 0.11),
-    sticker: new THREE.ShapeGeometry(roundedRect(0.84, 0.12), 4),
-    bodyMat: new THREE.MeshStandardMaterial({ color: '#06080d', metalness: 0.8, roughness: 0.3 }),
+    sticker: flatStickerGeometry(0.84, 0.12),
+    bodyMat,
     stickers,
   };
   return miniCubeAssets;
 }
 
-/** A small copy of the hero cube: rounded cubies with the same glossy stickers. */
+/** A small copy of the hero cube: the same tight cubies, raised tiles and materials. */
 function MiniCube() {
   const a = miniAssets();
   const faces: [string, number, number, [number, number, number]][] = [
@@ -206,19 +201,76 @@ function makeGrand() {
     const pts = outline.getPoints(40).map((p) => new THREE.Vector2(p.x * k + dx, 0.02 + p.y * k));
     return new THREE.Shape(pts);
   };
-  const body = new THREE.ExtrudeGeometry(outline, { depth: 0.2, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 3, curveSegments: 40 });
-  const board = new THREE.ShapeGeometry(scaled(0.95), 40);
-  const plate = new THREE.ShapeGeometry(scaled(0.82, -0.01), 40);
+  // a hollow case: the rim is the outline with an inset hole, so the soundboard, iron frame
+  // and strings inside are visible under the open lid
+  const c = new THREE.Vector2(0, 0.62);
+  const inset = (k: number) => outline.getPoints(40).map((p) => p.clone().sub(c).multiplyScalar(k).add(c));
+  const rimShape = new THREE.Shape(outline.getPoints(40));
+  rimShape.holes.push(new THREE.Path(inset(0.93).reverse()));
+  const body = new THREE.ExtrudeGeometry(rimShape, { depth: 0.2, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.008, bevelSegments: 3, curveSegments: 40 });
+  const bottom = new THREE.ShapeGeometry(new THREE.Shape(outline.getPoints(40)), 40);
+  const board = new THREE.ShapeGeometry(new THREE.Shape(inset(0.93)), 40);
+  // the cast-iron frame, with open "windows" so the soundboard shows through
+  const plateShape = new THREE.Shape(inset(0.86));
+  plateShape.holes.push(new THREE.Path(inset(0.55).map((p) => new THREE.Vector2(p.x - 0.06, p.y + 0.1)).reverse()));
+  const plate = new THREE.ShapeGeometry(plateShape, 40);
+  // the inner edge of the case at height y, for keeping the strings inside it
+  const hole = inset(0.88);
+  const rightAt = (y: number) => {
+    let best = -0.5;
+    for (let i = 0; i < hole.length; i++) {
+      const a = hole[i];
+      const b = hole[(i + 1) % hole.length];
+      if ((a.y - y) * (b.y - y) > 0 || a.y === b.y) continue;
+      best = Math.max(best, a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x));
+    }
+    return best;
+  };
+  const topAt = (x: number) => {
+    let best = 0;
+    for (let i = 0; i < hole.length; i++) {
+      const a = hole[i];
+      const b = hole[(i + 1) % hole.length];
+      if ((a.x - x) * (b.x - x) > 0 || a.x === b.x) continue;
+      best = Math.max(best, a.y + ((x - a.x) / (b.x - a.x)) * (b.y - a.y));
+    }
+    return best;
+  };
+  void rightAt;
   // the lid hinges on the long straight (bass) side, so put that edge on x = 0
   const lidShape = new THREE.Shape(outline.getPoints(40).map((p) => new THREE.Vector2(p.x + 0.5, p.y)));
   const lid = new THREE.ExtrudeGeometry(lidShape, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 2, curveSegments: 40 });
-  const lacquer = new THREE.MeshPhysicalMaterial({ color: '#07080b', roughness: 0.12, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.04 });
-  const gold = new THREE.MeshStandardMaterial({ color: '#c39a45', metalness: 1, roughness: 0.32 });
-  const spruce = new THREE.MeshStandardMaterial({ color: '#c8a273', roughness: 0.6 });
-  const ivory = new THREE.MeshPhysicalMaterial({ color: '#f4f1ea', roughness: 0.3, clearcoat: 0.6 });
-  const ebony = new THREE.MeshPhysicalMaterial({ color: '#0b0b0d', roughness: 0.35, clearcoat: 0.5 });
-  const string = new THREE.MeshStandardMaterial({ color: '#d9d4c8', metalness: 1, roughness: 0.25 });
-  return { body, board, plate, lid, lacquer, gold, spruce, ivory, ebony, string };
+  // polished ebony lacquer: near-black with crisp, mirror-like reflections
+  const lacquer = new THREE.MeshPhysicalMaterial({ color: '#030304', roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02 });
+  lacquer.userData.env = 0.5;
+  lacquer.userData.noRim = true;
+  // the case floor is seen from below as the piano floats
+  const lacquerBoth = lacquer.clone();
+  lacquerBoth.side = THREE.DoubleSide;
+  lacquerBoth.userData = { ...lacquer.userData };
+  const gold = new THREE.MeshStandardMaterial({ color: '#a9782f', metalness: 1, roughness: 0.3 });
+  gold.userData.env = 0.9;
+  const spruce = new THREE.MeshStandardMaterial({ color: '#c99d64', roughness: 0.55 });
+  spruce.userData.env = 0.3;
+  spruce.userData.noRim = true;
+  const ivory = new THREE.MeshPhysicalMaterial({ color: '#efe9dc', roughness: 0.28, clearcoat: 0.5, clearcoatRoughness: 0.15 });
+  ivory.userData.env = 0.4;
+  ivory.userData.noRim = true;
+  const ebony = new THREE.MeshPhysicalMaterial({ color: '#08080a', roughness: 0.3, clearcoat: 0.6 });
+  ebony.userData.noRim = true;
+  const string = new THREE.MeshStandardMaterial({ color: '#8d8a84', metalness: 1, roughness: 0.35 });
+  string.userData.env = 0.5;
+  string.userData.noRim = true;
+  const felt = new THREE.MeshStandardMaterial({ color: '#5a1f2a', roughness: 0.95 });
+  felt.userData.noRim = true;
+  // strings fan from the keyboard end toward the tail, each ending at the case's inner edge
+  const strings = Array.from({ length: 20 }, (_, i) => {
+    const x = -0.4 + i * 0.042;
+    const y0 = 0.16;
+    const y1 = topAt(x) - 0.03;
+    return { x, y0, len: Math.max(0.05, y1 - y0) };
+  });
+  return { body, bottom, board, plate, lid, lacquer, lacquerBoth, gold, spruce, ivory, ebony, string, felt, strings };
 }
 
 function GrandPiano() {
@@ -226,19 +278,23 @@ function GrandPiano() {
   const H = 0.2;
   const whites = 21;
   const KW = 0.88 / whites;
-  const strings = useMemo(() => Array.from({ length: 26 }, (_, i) => -0.4 + i * 0.033), []);
   return (
     <group rotation={[0.38, -0.65, 0.05]} scale={0.82} position={[0, -0.1, 0.25]}>
       {/* case, with its tail running away from the keyboard */}
       <group rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.25, 0]}>
         <mesh geometry={a.body} material={a.lacquer} position={[0, 0, -H]} />
-        <mesh geometry={a.board} material={a.spruce} position={[0, 0, -0.07]} />
-        <mesh geometry={a.plate} material={a.gold} position={[0, 0, -0.05]} />
-        {strings.map((x, i) => (
-          <mesh key={i} position={[x, 0.15 + (i / strings.length) * 0.55, -0.04]} material={a.string}>
-            <boxGeometry args={[0.004, 0.32 + (1 - i / strings.length) * 0.75, 0.004]} />
+        <mesh geometry={a.bottom} material={a.lacquerBoth} position={[0, 0, -H]} />
+        <mesh geometry={a.board} material={a.spruce} position={[0, 0, -0.15]} />
+        <mesh geometry={a.plate} material={a.gold} position={[0, 0, -0.12]} />
+        {a.strings.map((st, i) => (
+          <mesh key={i} position={[st.x, st.y0 + st.len / 2, -0.1]} material={a.string}>
+            <boxGeometry args={[0.006, st.len, 0.004]} />
           </mesh>
         ))}
+        {/* damper felts across the strings, just behind the keys */}
+        <mesh position={[-0.0, 0.2, -0.085]} material={a.felt}>
+          <boxGeometry args={[0.84, 0.03, 0.02]} />
+        </mesh>
         {/* open lid on its prop stick */}
         <group position={[-0.5, 0, 0.012]} rotation={[0, -0.62, 0]}>
           <mesh geometry={a.lid} material={a.lacquer} />
@@ -248,8 +304,8 @@ function GrandPiano() {
         </mesh>
       </group>
       {/* music desk */}
-      <mesh position={[0, 0.36, -0.18]} rotation={[-0.25, 0, 0]} material={a.lacquer}>
-        <boxGeometry args={[0.62, 0.17, 0.012]} />
+      <mesh position={[0, 0.31, -0.06]} rotation={[-0.3, 0, 0]} material={a.lacquer}>
+        <boxGeometry args={[0.5, 0.1, 0.01]} />
       </mesh>
       {/* keybed, keys and cheek blocks */}
       <mesh position={[0, 0.07, 0.09]} material={a.lacquer}>
@@ -488,41 +544,6 @@ function openHeroCube() {
  * a volumetric cone of light (bright at its edges and top, shot through with slow rays) with dust
  * drifting in it, a pool of light on the plinth, and a real spotlight that lights every object.
  */
-const SHAFT_VERT = /* glsl */ `
-  varying vec2 vUv;
-  varying vec3 vN;
-  varying vec3 vV;
-  void main() {
-    vUv = uv;
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    vN = normalize(normalMatrix * normal);
-    vV = normalize(-mv.xyz);
-    gl_Position = projectionMatrix * mv;
-  }
-`;
-const SHAFT_FRAG = /* glsl */ `
-  uniform float uTime;
-  uniform float uStrength;
-  uniform vec3 uCore;
-  uniform vec3 uEdge;
-  varying vec2 vUv;
-  varying vec3 vN;
-  varying vec3 vV;
-  void main() {
-    // a cone of lit air looks brightest where you look through the most of it: its silhouette edges
-    float facing = abs(dot(normalize(vN), normalize(vV)));
-    float edge = pow(1.0 - facing, 1.6);
-    float body = 0.18 + edge * 0.9;
-    // fades as it falls from the portal, with a little lift where it meets the plinth
-    float fall = pow(vUv.y, 1.35) + smoothstep(0.08, 0.0, vUv.y) * 0.25;
-    // slow god-rays sweeping around the cone
-    float a = vUv.x * 6.2831853;
-    float rays = 0.55 + 0.25 * sin(a * 9.0 + uTime * 0.35) + 0.2 * sin(a * 23.0 - uTime * 0.6);
-    vec3 col = mix(uEdge, uCore, clamp(fall * 0.9 + (1.0 - edge) * 0.25, 0.0, 1.0));
-    gl_FragColor = vec4(col, body * fall * rays * uStrength);
-  }
-`;
-
 function LightPortal({ x, reduced }: { x: number; reduced: boolean }) {
   const top = 2.15;
   const floor = -1.4;
@@ -677,6 +698,10 @@ function LightPortal({ x, reduced }: { x: number; reduced: boolean }) {
   );
 }
 
+/** plinth top, and the portal light the shadows fall away from */
+const PLINTH_TOP = -1.4;
+const PORTAL_TOP = 2.15;
+
 export default function Introduction() {
   const reduced = useReducedMotion();
   const narrow = useNarrow();
@@ -699,17 +724,21 @@ export default function Introduction() {
 
   const tmp = useMemo(() => new THREE.Vector3(), []);
   const tmp2 = useMemo(() => new THREE.Vector3(), []);
+  const shadows = useRef<(THREE.Mesh | null)[]>([]);
+  const shadowMats = useMemo(
+    () =>
+      OBJECTS.map(
+        () => blobMaterial(0),
+      ),
+    [],
+  );
+  useEffect(() => () => shadowMats.forEach((m) => m.dispose()), [shadowMats]);
+  const plinthX = narrow ? 0 : 0.55;
 
   // studio reflections for these five objects only (the rest of the world keeps its own lighting):
   // each material is cloned once and given a soft room environment map
   const { gl } = useThree();
-  const env = useMemo(() => {
-    const pm = new THREE.PMREMGenerator(gl);
-    const room = new RoomEnvironment();
-    const tex = pm.fromScene(room, 0.04).texture;
-    pm.dispose();
-    return tex;
-  }, [gl]);
+  const env = useMemo(() => studioEnv(gl), [gl]);
   useEffect(() => {
     const clones = new Map<THREE.Material, THREE.Material>();
     groups.current.forEach((g) =>
@@ -720,9 +749,22 @@ export default function Introduction() {
         if (!('envMap' in mat) || (mat as THREE.Material).type === 'MeshBasicMaterial') return;
         let c = clones.get(mat);
         if (!c) {
-          const cm = mat.clone();
+          // upgrade to a physical material: a clear lacquer coat on the non-metals, fuller studio
+          // reflections, and a cool rim light that rounds off every silhouette
+          let cm: THREE.MeshPhysicalMaterial;
+          if ((mat as THREE.Material).type === 'MeshPhysicalMaterial') cm = (mat as THREE.MeshPhysicalMaterial).clone();
+          else {
+            cm = new THREE.MeshPhysicalMaterial();
+            THREE.MeshStandardMaterial.prototype.copy.call(cm, mat);
+            const metal = mat.metalness > 0.5;
+            cm.clearcoat = metal ? 0.25 : 0.7;
+            cm.clearcoatRoughness = metal ? 0.2 : 0.1;
+          }
           cm.envMap = env;
-          cm.envMapIntensity = 0.55;
+          cm.envMapIntensity = (mat.userData.env as number | undefined) ?? 0.8;
+          // cube tiles keep their domed shading (clone() drops the shader hook); the rest get the rim
+          if (mat.userData.dome) addTileDome(cm);
+          else addRim(cm, '#8feaff', 0.3, 3);
           clones.set(mat, cm);
           c = cm;
         }
@@ -767,6 +809,24 @@ export default function Introduction() {
       g.rotation.y = s.spin + (selected && !reduced ? t * 0.8 : 0);
       const sc = selected ? 1.35 : interest ? 0.85 : 1;
       g.scale.lerp(tmp.setScalar(sc), 1 - Math.exp(-dt * 8));
+
+      // its shadow on the plinth, cast from the light portal straight above:
+      // closer objects leave a smaller, darker shadow; higher ones a wide, faint one
+      const sh = shadows.current[i];
+      if (sh) {
+        const lz = Z - 0.3;
+        // the portal is a broad light, so shadows spread out less than a point light's would
+        const k = 1 + ((PORTAL_TOP - PLINTH_TOP) / Math.max(0.3, PORTAL_TOP - g.position.y) - 1) * 0.3;
+        const sx = plinthX + (g.position.x - plinthX) * k;
+        const sz = lz + (g.position.z - lz) * k;
+        const gap = Math.max(0, g.position.y - PLINTH_TOP);
+        // keep it on the plinth; fade it out toward the rim
+        const r = Math.hypot(sx - plinthX, sz - lz);
+        const edge = THREE.MathUtils.clamp((1.55 - r) / 0.35, 0, 1);
+        sh.position.set(sx, PLINTH_TOP + 0.004 + i * 0.0005, sz);
+        sh.scale.setScalar((0.55 + gap * 0.28) * g.scale.x);
+        shadowMats[i].opacity = THREE.MathUtils.clamp(0.8 - gap * 0.15, 0.35, 0.75) * edge;
+      }
     });
   });
 
@@ -780,6 +840,18 @@ export default function Introduction() {
       <mesh position={[narrow ? 0 : 0.55, -1.45, Z - 0.3]} material={mats().obsidian}>
         <cylinderGeometry args={[1.6, 1.7, 0.1, 64]} />
       </mesh>
+      {OBJECTS.map((o, i) => (
+        <mesh
+          key={`${o.id}-shadow`}
+          ref={(el) => void (shadows.current[i] = el)}
+          rotation={[-Math.PI / 2, 0, 0]}
+          material={shadowMats[i]}
+          renderOrder={1}
+          raycast={() => null}
+        >
+          <planeGeometry args={[1, 1]} />
+        </mesh>
+      ))}
       {OBJECTS.map((o, i) => {
         const Shape = SHAPES[o.id];
         return (

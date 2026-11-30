@@ -230,7 +230,7 @@ export const experience: { id: string; title: string; org: string; text: string;
   },
   {
     id: 'htn',
-    title: 'Hack the North 2026',
+    title: 'Hack the North',
     org: 'Hackathon',
     text: 'Built Japlan, an iMessage travel planning assistant.',
     links: [

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import SoftShadow from '@/components/objects/SoftShadow';
 import * as THREE from 'three';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { live } from '@/stores/worldStore';
@@ -74,21 +75,52 @@ function labToLinear(Ls: number, a: number, b: number): [number, number, number]
 const LAB_R = 0.82; // radius for |a|,|b| = 100
 const LAB_H = 1.35; // height for L 0..100
 
-export function LabSpace({ reduced }: { reduced: boolean }) {
+export function LabSpace({ reduced, dome = false }: { reduced: boolean; dome?: boolean }) {
   const spin = useRef<THREE.Group>(null);
   const scan = useRef<THREE.Mesh>(null);
   const dots = useRef<THREE.InstancedMesh>(null);
 
+  // the stage shows the CIELAB colour space; the glucose detail shows the colour dome from Andrew's
+  // image instead: hue runs around the ring, saturation outward and lightness upward
   const points = useMemo(() => {
     const out: { p: [number, number, number]; c: [number, number, number] }[] = [];
-    for (let l = 15; l <= 95; l += 10)
-      for (let a = -112; a <= 112; a += 14)
-        for (let b = -112; b <= 112; b += 14) {
-          const c = labToLinear(l, a, b);
-          if (c) out.push({ p: [(a / 100) * LAB_R, ((l - 50) / 100) * LAB_H, (-b / 100) * LAB_R], c });
+    if (!dome) {
+      for (let l = 15; l <= 95; l += 10)
+        for (let a = -112; a <= 112; a += 14)
+          for (let b = -112; b <= 112; b += 14) {
+            const c = labToLinear(l, a, b);
+            if (c) out.push({ p: [(a / 100) * LAB_R, ((l - 50) / 100) * LAB_H, (-b / 100) * LAB_R], c });
+          }
+      return out;
+    }
+    const col = new THREE.Color();
+    const base = -LAB_H * 0.12;
+    const R = LAB_R * 1.12;
+    const H = LAB_H * 0.62;
+    for (const shell of [0.42, 0.7, 1]) {
+      for (let e = 0; e <= 84; e += shell === 1 ? 8 : 10) {
+        const er = (e * Math.PI) / 180;
+        const ring = Math.cos(er) * shell;
+        const n = Math.max(1, Math.round(ring * (shell === 1 ? 40 : 30)));
+        for (let i = 0; i < n; i++) {
+          const h = (i + (e / 8) * 0.5) / n;
+          const a = h * Math.PI * 2;
+          const light = 0.12 + 0.78 * Math.sin(er) * 0.9 + 0.1 * shell;
+          col.setHSL(h, 0.35 + 0.65 * shell, Math.min(0.92, light * (0.55 + 0.45 * shell)), THREE.SRGBColorSpace);
+          out.push({
+            p: [Math.cos(a) * ring * R, base + Math.sin(er) * shell * H, -Math.sin(a) * ring * R],
+            c: [col.r, col.g, col.b],
+          });
         }
+      }
+    }
+    // the neutral axis: black at the base to white at the crown
+    for (let k = 0; k <= 10; k++) {
+      col.setHSL(0, 0, 0.04 + k * 0.085, THREE.SRGBColorSpace);
+      out.push({ p: [0, base + (k / 10) * H, 0], c: [col.r, col.g, col.b] });
+    }
     return out;
-  }, []);
+  }, [dome]);
 
   const dotMat = useMemo(() => {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.28, metalness: 0.05 });
@@ -171,7 +203,7 @@ export function LabSpace({ reduced }: { reduced: boolean }) {
     <group rotation={[0.18, 0, 0]}>
       <group ref={spin} rotation={[0, -0.5, 0]}>
         <instancedMesh ref={dots} args={[undefined, undefined, points.length]} material={dotMat}>
-          <sphereGeometry args={[0.034, 14, 10]} />
+          <sphereGeometry args={[dome ? 0.04 : 0.034, 14, 10]} />
         </instancedMesh>
         <group position={[0, -LAB_H * 0.12, 0]}>
           <primitive object={useMemo(() => new THREE.Line(ring, new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false })), [ring])} />
@@ -195,6 +227,99 @@ const TUBES = [0.04, 0.28, 0.5, 0.72, 0.96];
 const TUBE_H = 0.62;
 const TUBE_R = 0.052;
 const BUBBLES = 28;
+
+/**
+ * Liquid in one tube. Its surface follows the effective gravity the tube feels (real gravity
+ * minus the tube's own acceleration), through an underdamped spring, so spinning or tipping
+ * the rack makes it tilt, slosh and settle. The surface is tilted in the vertex shader.
+ */
+const LIQ_R = TUBE_R * 0.86;
+function sloshMaterial(base: THREE.Material, slope: { value: THREE.Vector2 }) {
+  base.onBeforeCompile = (sh) => {
+    sh.uniforms.uSlope = slope;
+    sh.vertexShader = sh.vertexShader
+      .replace('void main() {', 'uniform vec2 uSlope;\nvoid main() {')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n if (position.y > 0.0) transformed.y += uSlope.x * position.x + uSlope.y * position.z;');
+  };
+  base.customProgramCacheKey = () => 'slosh';
+  return base;
+}
+function Liquid({ color, fill, reduced }: { color: THREE.Color; fill: number; reduced: boolean }) {
+  const g = useRef<THREE.Group>(null);
+  const st = useMemo(
+    () => ({
+      slope: { value: new THREE.Vector2() },
+      vel: new THREE.Vector2(),
+      p: new THREE.Vector3(),
+      prev: new THREE.Vector3(),
+      v: new THREE.Vector3(),
+      prevV: new THREE.Vector3(),
+      a: new THREE.Vector3(),
+      n: new THREE.Vector3(),
+      q: new THREE.Quaternion(),
+      init: false,
+    }),
+    [],
+  );
+  const mats3 = useMemo(() => {
+    const side = sloshMaterial(new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1, roughness: 0.2, transparent: true, opacity: 0.92, side: THREE.DoubleSide }), st.slope);
+    const bottom = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1, roughness: 0.2, transparent: true, opacity: 0.92 });
+    const top = sloshMaterial(new THREE.MeshBasicMaterial({ color: color.clone().lerp(new THREE.Color('#ffffff'), 0.45), toneMapped: false, transparent: true, opacity: 0.9, side: THREE.DoubleSide }), st.slope);
+    return { side, bottom, top };
+  }, [color, st]);
+  // geometry centred on the surface height, so "y > 0" picks out the top ring
+  const geos = useMemo(() => {
+    const side = new THREE.CylinderGeometry(LIQ_R, LIQ_R, fill, 24, 1, true);
+    const top = new THREE.CircleGeometry(LIQ_R, 24).rotateX(-Math.PI / 2).translate(0, 0.0001, 0);
+    return { side, top };
+  }, [fill]);
+  useEffect(() => () => {
+    Object.values(mats3).forEach((m) => m.dispose());
+    geos.side.dispose();
+    geos.top.dispose();
+  }, [mats3, geos]);
+
+  useFrame((_, rawDt) => {
+    const grp = g.current;
+    if (!grp || reduced) return;
+    const dt = Math.min(rawDt, 1 / 30);
+    grp.getWorldPosition(st.p);
+    if (!st.init) {
+      st.prev.copy(st.p);
+      st.init = true;
+    }
+    st.v.subVectors(st.p, st.prev).divideScalar(Math.max(dt, 1e-3));
+    st.a.subVectors(st.v, st.prevV).divideScalar(Math.max(dt, 1e-3)).clampLength(0, 30);
+    st.prev.copy(st.p);
+    st.prevV.copy(st.v);
+    // the surface lies perpendicular to (gravity - acceleration), seen in the tube's own frame
+    st.n.set(0, 9.8, 0).add(st.a.multiplyScalar(0.7)).normalize();
+    grp.getWorldQuaternion(st.q);
+    st.n.applyQuaternion(st.q.invert());
+    const ny = Math.max(0.35, st.n.y);
+    const tx = -st.n.x / ny;
+    const tz = -st.n.z / ny;
+    // underdamped spring: overshoots, sloshes back, settles
+    const s = st.slope.value;
+    st.vel.x += ((tx - s.x) * 140 - st.vel.x * 5) * dt;
+    st.vel.y += ((tz - s.y) * 140 - st.vel.y * 5) * dt;
+    s.x += st.vel.x * dt;
+    s.y += st.vel.y * dt;
+    // never higher than the rim or lower than the bottom
+    const lim = Math.min((TUBE_H - fill - 0.01) / LIQ_R, (fill - 0.02) / LIQ_R, 2.2);
+    if (s.length() > lim) s.setLength(lim);
+  });
+
+  return (
+    <group ref={g}>
+      <mesh position={[0, fill / 2, 0]} geometry={geos.side} material={mats3.side} />
+      <mesh rotation={[Math.PI, 0, 0]} material={mats3.bottom}>
+        <sphereGeometry args={[LIQ_R, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2]} />
+      </mesh>
+      <mesh position={[0, fill, 0]} geometry={geos.top} material={mats3.top} />
+    </group>
+  );
+}
 
 function TestTubes({ reduced }: { reduced: boolean }) {
   const bubbles = useRef<THREE.InstancedMesh>(null);
@@ -239,19 +364,8 @@ function TestTubes({ reduced }: { reduced: boolean }) {
         const fill = fills[i] * TUBE_H;
         return (
           <group key={level} position={[(i - 2) * 0.17, 0.08, 0]}>
-            {/* liquid with a rounded bottom and a bright meniscus */}
-            <mesh position={[0, fill / 2, 0]}>
-              <cylinderGeometry args={[TUBE_R * 0.86, TUBE_R * 0.86, fill, 24, 1, true]} />
-              <meshStandardMaterial color={c} emissive={c} emissiveIntensity={1.0} roughness={0.2} transparent opacity={0.92} side={THREE.DoubleSide} />
-            </mesh>
-            <mesh rotation={[Math.PI, 0, 0]}>
-              <sphereGeometry args={[TUBE_R * 0.86, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2]} />
-              <meshStandardMaterial color={c} emissive={c} emissiveIntensity={1.0} roughness={0.2} transparent opacity={0.92} />
-            </mesh>
-            <mesh position={[0, fill, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-              <circleGeometry args={[TUBE_R * 0.86, 24]} />
-              <meshBasicMaterial color={c.clone().lerp(new THREE.Color('#ffffff'), 0.45)} toneMapped={false} transparent opacity={0.9} />
-            </mesh>
+            {/* liquid that stays level and sloshes as the rack is spun or tipped */}
+            <Liquid color={c} fill={fill} reduced={reduced} />
             {/* glass */}
             <mesh position={[0, TUBE_H / 2, 0]} material={L().glass}>
               <cylinderGeometry args={[TUBE_R, TUBE_R, TUBE_H, 28, 1, true]} />
@@ -537,7 +651,7 @@ function SmartGlasses() {
   );
 }
 
-function Floating({ children, position, phase, reduced, spin = 0.3 }: { children: React.ReactNode; position: [number, number, number]; phase: number; reduced: boolean; spin?: number }) {
+function Floating({ children, position, phase, reduced, spin = 0.3, pad = 0.15 }: { children: React.ReactNode; position: [number, number, number]; phase: number; reduced: boolean; spin?: number; pad?: number }) {
   const g = useRef<THREE.Group>(null);
   useFrame((state) => {
     if (!g.current || reduced) return;
@@ -553,13 +667,15 @@ function Floating({ children, position, phase, reduced, spin = 0.3 }: { children
       {/* emitter pad under each gadget */}
       <group position={[position[0], 0.012, position[2]]}>
         <mesh rotation={[-Math.PI / 2, 0, 0]} material={mats().darkMetal}>
-          <circleGeometry args={[0.15, 40]} />
+          <circleGeometry args={[pad, 40]} />
         </mesh>
         <mesh position={[0, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]} material={L().glow}>
-          <ringGeometry args={[0.13, 0.138, 48]} />
+          <ringGeometry args={[pad * 0.87, pad * 0.92, 48]} />
         </mesh>
+        {/* the gadget's shadow on its pad */}
+        <SoftShadow position={[0, 0.004, 0]} size={[pad * 1.75, pad * 1.75]} opacity={0.7} />
         <mesh position={[0, (position[1] - 0.15) / 2, 0]}>
-          <cylinderGeometry args={[0.04, 0.13, position[1] - 0.15, 32, 1, true]} />
+          <cylinderGeometry args={[pad * 0.27, pad * 0.87, position[1] - 0.15, 32, 1, true]} />
           <meshBasicMaterial color={CYAN} transparent opacity={0.05} toneMapped={false} side={THREE.DoubleSide} depthWrite={false} />
         </mesh>
       </group>
@@ -701,16 +817,28 @@ function TechExhibit() {
   return (
     <group position={[x + 0.55, y - 0.95, z]}>
       <Stage />
+      {/* soft contact shadows on the stage, from the hall lights above */}
+      <SoftShadow position={[0.05, 0.006, -0.45]} size={[2.1, 2.1]} opacity={0.35} />
+      <SoftShadow position={[1.35, 0.008, -0.05]} size={[0.8, 0.8]} opacity={0.75} />
       <group position={[0.05, 1.2, -0.45]}>
         <Spinnable hit={[0, 0, 0, 0.95]}>
           <LabSpace reduced={reduced} />
         </Spinnable>
       </group>
-      <group position={[-1.3, 0, 0.3]} rotation={[0, 0.35, 0]}>
-        <Spinnable hit={[0, 0.3, 0, 0.5]}>
-          <TestTubes reduced={reduced} />
-        </Spinnable>
-      </group>
+      {/* the rack rides a levitating platform over its own emitter pad, like the gadgets */}
+      <Floating position={[-1.3, 0.3, 0.3]} phase={2.4} reduced={reduced} spin={0.12} pad={0.42}>
+        <group rotation={[0, 0.35, 0]}>
+          <Spinnable hit={[0, 0.3, 0, 0.5]}>
+            <TestTubes reduced={reduced} />
+          </Spinnable>
+          <mesh position={[0, -0.025, 0]} material={mats().darkMetal}>
+            <cylinderGeometry args={[0.46, 0.44, 0.04, 48]} />
+          </mesh>
+          <mesh position={[0, -0.004, 0]} rotation={[-Math.PI / 2, 0, 0]} material={L().glow}>
+            <ringGeometry args={[0.415, 0.43, 64]} />
+          </mesh>
+        </group>
+      </Floating>
       <group position={[1.35, 0, -0.05]}>
         <Spinnable hit={[0, 0.8, 0, 0.42]}>
           <ProstheticHand reduced={reduced} />
@@ -738,7 +866,7 @@ function TechExhibit() {
 export default function BiomedicalLab() {
   return (
     <group>
-      <Hall from={-70} to={-100} accent={MINT} width={13} height={7} wall="#0b1216" floor="#081014" lightEvery={3} />
+      <Hall from={-70} to={-100} accent={MINT} width={13} height={7} wall="#0b1216" floor="#081014" lightEvery={3} caps={[{ z: -70, r: 3.1 }, { z: -100, r: 3.1 }]} />
       <pointLight position={[2, 3, -80]} intensity={26} distance={16} color="#e6f7ff" />
       <pointLight position={[2, 3, -90]} intensity={22} distance={16} color="#e6f7ff" />
       <pointLight position={[-3, 0, -86]} intensity={12} distance={20} color={MINT} />

@@ -92,7 +92,7 @@ export default function Arrival() {
 
   return (
     <group>
-      <RubiksCube altSkin={altSkin} />
+      <RubiksCube altSkin={altSkin} floorY={FLOOR_Y} />
       <pointLight ref={key} position={[3, 4, 5]} intensity={40} distance={30} color="#bfefff" />
       <pointLight ref={rim} position={[-2, 1.5, -4]} intensity={26} distance={18} color="#36F3D6" />
 
