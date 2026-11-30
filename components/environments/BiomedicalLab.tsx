@@ -28,8 +28,10 @@ function makeLooks() {
     glass: new THREE.MeshPhysicalMaterial({
       color: '#e8fbff',
       roughness: 0.04,
-      transmission: 1,
-      thickness: 0.05,
+      // thin glass at low opacity: a clear coat gives the same glints without transmission,
+      // which re-rendered the whole scene a second time every frame
+      clearcoat: 1,
+      clearcoatRoughness: 0.05,
       transparent: true,
       opacity: 0.32,
       ior: 1.5,
@@ -203,7 +205,7 @@ export function LabSpace({ reduced, dome = false }: { reduced: boolean; dome?: b
     <group rotation={[0.18, 0, 0]}>
       <group ref={spin} rotation={[0, -0.5, 0]}>
         <instancedMesh ref={dots} args={[undefined, undefined, points.length]} material={dotMat}>
-          <sphereGeometry args={[dome ? 0.04 : 0.034, 14, 10]} />
+          <sphereGeometry args={[dome ? 0.04 : 0.034, 12, 8]} />
         </instancedMesh>
         <group position={[0, -LAB_H * 0.12, 0]}>
           <primitive object={useMemo(() => new THREE.Line(ring, new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false })), [ring])} />

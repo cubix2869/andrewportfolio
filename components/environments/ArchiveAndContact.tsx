@@ -338,7 +338,7 @@ export default function ArchiveAndContact() {
   const [cx, cy, cz] = FOCUS.contact;
   return (
     <group>
-      <Hall from={-178} to={-212} accent="#D9FA63" width={13} height={7} wall="#121620" />
+      <Hall from={-178} to={-212} accent="#D9FA63" width={13} height={7} wall="#121620" caps={[{ z: -178, r: 3.4 }, { z: -212, r: 3.1 }]} />
       <pointLight position={[2, 3, -188]} intensity={26} distance={16} color="#e8edf5" />
       <pointLight position={[2, 3, -202]} intensity={30} distance={16} color="#e8edf5" />
       <AwardsHall />
@@ -347,12 +347,7 @@ export default function ArchiveAndContact() {
       <mesh position={[0, -1.6, cz]} rotation={[-Math.PI / 2, 0, 0]} material={mats().graphite}>
         <circleGeometry args={[12, 64]} />
       </mesh>
-      <mesh position={[0, -1.59, cz]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[2.4, 2.43, 128]} />
-        <meshBasicMaterial color="#36F3D6" toneMapped={false} />
-      </mesh>
       <pointLight position={[3, 3, cz + 4]} intensity={40} distance={16} color="#e8edf5" />
-      <pointLight position={[-3, 0, cz - 2]} intensity={20} distance={12} color="#36F3D6" />
       <LiquidMetal position={[cx + 0.3, cy + 0.15, cz]} radius={1.0} />
       {/* pink light on the sculpture itself, like the cyan and blue reflections (no halo) */}
       <pointLight position={[cx + 0.6, cy + 1.6, cz + 0.6]} intensity={20} distance={4.5} color="#ff5fb8" />

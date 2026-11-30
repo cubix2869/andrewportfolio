@@ -398,22 +398,33 @@ const MIST_FRAG = /* glsl */ `
                mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
   }
   void main() {
-    // looking through the middle of the column crosses the most glowing air
     float facing = abs(dot(normalize(vN), normalize(vV)));
-    // a crisp, well-defined body (the halo stays softer and wider)
-    float body = mix(smoothstep(0.08, 0.55, facing), pow(facing, 2.6), uHalo);
-    // a thin, sharp filament of light down the centre of each column
-    float filament = (1.0 - uHalo) * pow(facing, 14.0);
     // ends: a clean leading edge, a gentle fade at the tail
-    float ends = smoothstep(0.5, 0.44, abs(vLocal.y));
-    // fine vapour drifting upward: small scale and low contrast so it reads as texture, not blotches
-    vec3 q = vWorld * vec3(16.0, 6.0, 16.0) - vec3(0.0, uTime * 2.2, 0.0);
-    float n = noise(q) * 0.6 + noise(q * 2.3 + 7.0) * 0.4;
-    float mist = mix(0.72 + 0.4 * n, 0.25 + 0.9 * n, uHalo);
-    float a = (body * mist + filament * 1.4) * ends;
-    // a hot, near-white core that tints toward the note colour at the edges
-    vec3 col = mix(vCol, vec3(dot(vCol, vec3(0.33))) * 1.6 + vCol * 0.4, (1.0 - uHalo) * pow(facing, 5.0) * 0.7);
-    gl_FragColor = vec4(col * a * mix(0.85, 0.35, uHalo), 1.0);
+    float ends = smoothstep(0.5, 0.46, abs(vLocal.y));
+    if (uHalo > 0.5) {
+      // the outer halo: a faint, tight glow so the column keeps a sharp silhouette
+      vec3 q = vWorld * vec3(16.0, 6.0, 16.0) - vec3(0.0, uTime * 2.2, 0.0);
+      float n = noise(q) * 0.6 + noise(q * 2.3 + 7.0) * 0.4;
+      float a = pow(facing, 3.2) * (0.35 + 0.6 * n) * ends;
+      gl_FragColor = vec4(vCol * a * 0.22, 1.0);
+      return;
+    }
+    // hologram: a crisp bright outline at the silhouette, a see-through fill with scan lines
+    // travelling up, a hot filament down the middle and a bright cap on the leading edge
+    float edge = 1.0 - smoothstep(0.0, 0.2, facing);
+    float sl = fract(vWorld.y * 36.0 - uTime * 1.6);
+    float aa = fwidth(vWorld.y * 36.0) + 0.001;
+    float scan = 0.45 + 0.55 * (smoothstep(0.0, aa, sl) - smoothstep(0.45, 0.45 + aa, sl));
+    float fill = (0.22 + 0.2 * facing) * scan;
+    float filament = pow(facing, 22.0) * 1.1;
+    float cap = smoothstep(0.42, 0.455, vLocal.y) * ends;
+    float flicker = 0.94 + 0.06 * sin(uTime * 37.0 + vWorld.y * 11.0);
+    float a = (fill + edge * 1.25 + filament + cap * 0.9) * ends * flicker;
+    // a faint spectral shimmer along the outline, and a near-white core
+    vec3 shimmer = 0.5 + 0.5 * cos(6.2831 * (facing * 0.9 + vWorld.y * 0.35 + vec3(0.0, 0.33, 0.67)));
+    vec3 col = mix(vCol, vCol * 0.55 + shimmer * 0.6, edge * 0.35);
+    col = mix(col, vec3(dot(vCol, vec3(0.33))) * 1.4 + vCol * 0.5, clamp(filament + cap, 0.0, 1.0) * 0.75);
+    gl_FragColor = vec4(col * a * 0.9, 1.0);
   }
 `;
 const SPARKS = 360;
@@ -620,7 +631,7 @@ function Piano() {
         bm.setMatrixAt(n, dummy.matrix);
         col.copy(b.color).multiplyScalar(0.3 + 0.6 * fade);
         bm.setColorAt(n, col);
-        dummy.scale.set(b.w * 1.8, h + 0.08, b.w * 1.8);
+        dummy.scale.set(b.w * 1.35, h + 0.08, b.w * 1.35);
         dummy.updateMatrix();
         gm.setMatrixAt(n, dummy.matrix);
         col.copy(b.color).multiplyScalar(0.85 * fade);

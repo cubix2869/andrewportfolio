@@ -1532,3 +1532,47 @@ html.cube-mode .hero .panel {
 .chess-panel .small-h {
   margin-top: 18px;
 }
+
+/* win celebration: a short confetti burst from the middle of the screen */
+.celebrate {
+  position: fixed;
+  left: 50%;
+  top: 42%;
+  width: 0;
+  height: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+.celebrate-text {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  padding: 0.5em 1.1em;
+  border-radius: 999px;
+  background: rgba(11, 15, 23, 0.72);
+  border: 1px solid rgba(54, 243, 214, 0.5);
+  color: #e8edf5;
+  font-size: 1.05rem;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  animation: celebrate-pop 2.6s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.celebrate i {
+  position: absolute;
+  width: 8px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--c);
+  animation: celebrate-fly 1.6s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes celebrate-pop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.9); }
+  12% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -60%) scale(1); }
+}
+@keyframes celebrate-fly {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(0.6); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--x), calc(var(--y) + 120px)) rotate(var(--r)) scale(1); }
+}

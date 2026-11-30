@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 import Loader from './Loader';
 import Navigation from './Navigation';
+import Celebrate from './Celebrate';
 import CubeHud from './CubeHud';
 import ProjectView from './ProjectView';
 import ScrollDirector from '@/components/world/ScrollDirector';
@@ -172,6 +173,7 @@ export default function SiteShell() {
       {!plain && <WorldCanvas />}
       <ScrollDirector />
       <CubeHud />
+      <Celebrate />
       <Toast />
       <InspectorPanel />
     </>

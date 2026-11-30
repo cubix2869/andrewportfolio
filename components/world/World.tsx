@@ -12,6 +12,7 @@ import { PORTALS, FOCUS } from '@/lib/cameraPaths';
 import { useWorld } from '@/stores/worldStore';
 import { goTo } from './ScrollDirector';
 import GeometryInspector from './GeometryInspector';
+import LightPool from './LightPool';
 
 // Each zone is its own chunk, fetched when the camera gets close.
 const Introduction = lazy(() => import('@/components/environments/Introduction'));
@@ -83,6 +84,7 @@ export default function World() {
         <ArchiveAndContact />
       </ZoneGate>
 
+      <LightPool />
       <GeometryInspector />
       <ReadySignals />
     </>
