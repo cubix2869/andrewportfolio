@@ -57,6 +57,9 @@ export function scrollTargetFor(id: string): number | null {
 export function goTo(id: string, opts: { push?: boolean; instant?: boolean } = {}) {
   const y = scrollTargetFor(id);
   if (y === null) return;
+  // picking a destination from the menu or map while solving the cube leaves the puzzle first,
+  // otherwise the camera stayed locked on the cube while the page scrolled underneath
+  if (useWorld.getState().mode === 'cube') useWorld.getState().setMode('explore');
   const instant = opts.instant || isReducedMotion() || document.documentElement.classList.contains('plain');
   if (document.documentElement.classList.contains('plain')) {
     document.getElementById(id)?.scrollIntoView({ block: 'start' });

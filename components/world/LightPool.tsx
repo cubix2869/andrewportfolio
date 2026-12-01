@@ -5,14 +5,17 @@ import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 
 /**
- * Keeps the number of active lights constant so three.js never recompiles every material when a
+ * Keeps the number of active lights steady so three.js doesn't recompile every material each time a
  * zone (and its lights) mounts or unmounts, which was a visible hitch on the way into each stop.
- * Each frame the point lights that can actually reach the area around the camera stay on, the
- * far-off ones are switched off, and idle placeholder lights (intensity 0) fill the remaining slots.
- * Shading cost also drops, since every lit pixel loops over a fixed, smaller set of lights.
+ * The lights that actually reach what's on screen stay on and far-off ones switch off. The count
+ * only moves between two sizes: a small set for quiet stops like the home screen (each extra light
+ * costs every lit pixel) and a larger set for the busy rooms, with idle placeholder lights
+ * (intensity 0) filling any spare slots. Shrinking waits a moment so passing through doesn't flip it.
  */
-const POINT_SLOTS = 12;
-const SPOT_SLOTS = 1;
+const SIZES = { small: { point: 3, spot: 0 }, big: { point: 7, spot: 1 } };
+const POINT_SLOTS = SIZES.big.point;
+const SPOT_SLOTS = SIZES.big.spot;
+const RELEVANT = 8; // a light counts as needed when its reach comes within 8 m of the view
 
 function ancestorsVisible(o: THREE.Object3D, root: THREE.Object3D) {
   let p = o.parent;
@@ -43,6 +46,9 @@ export default function LightPool() {
   const lists = useRef<{ point: THREE.PointLight[]; spot: THREE.SpotLight[] }>({ point: [], spot: [] });
   const acc = useRef(1);
   const tmp = useMemo(() => new THREE.Vector3(), []);
+  const focus = useMemo(() => new THREE.Vector3(), []);
+  const size = useRef<'small' | 'big'>('big');
+  const quietFor = useRef(0);
 
   useEffect(() => {
     const g = new THREE.Group();
@@ -70,21 +76,37 @@ export default function LightPool() {
       lists.current = { point, spot };
     }
     const cam = state.camera.position;
-    const pick = <T extends THREE.PointLight | THREE.SpotLight>(all: T[], padsOf: T[], slots: number) => {
-      // how far each light's reach falls short of the camera: lower = more relevant
-      const live = all.filter((l) => ancestorsVisible(l, scene));
-      const scored = live.map((l) => {
-        l.getWorldPosition(tmp);
-        const reach = l.distance > 0 ? l.distance : 1e6;
-        return { l, s: tmp.distanceTo(cam) - reach };
-      });
-      scored.sort((a, b) => a.s - b.s);
-      const keep = new Set(scored.slice(0, slots).map((x) => x.l));
+    // also measure from a point a few metres ahead, where the stop's objects sit
+    state.camera.getWorldDirection(focus);
+    focus.multiplyScalar(6).add(cam);
+    const rank = <T extends THREE.PointLight | THREE.SpotLight>(all: T[]) =>
+      all
+        .filter((l) => ancestorsVisible(l, scene))
+        .map((l) => {
+          l.getWorldPosition(tmp);
+          const reach = l.distance > 0 ? l.distance : 1e6;
+          // how far the light's reach falls short of the camera or the view ahead: lower = more relevant
+          return { l, s: Math.min(tmp.distanceTo(cam), tmp.distanceTo(focus)) - reach };
+        })
+        .sort((x, y) => x.s - y.s);
+    const points = rank(lists.current.point);
+    const spots = rank(lists.current.spot);
+    const needBig = points.filter((x) => x.s < RELEVANT).length > SIZES.small.point || spots.some((x) => x.s < RELEVANT);
+    if (needBig) {
+      size.current = 'big';
+      quietFor.current = 0;
+    } else if (size.current === 'big') {
+      quietFor.current += dt;
+      if (quietFor.current > 1.5) size.current = 'small';
+    }
+    const slots = SIZES[size.current];
+    const apply = <T extends THREE.PointLight | THREE.SpotLight>(all: T[], ranked: { l: T }[], padsOf: T[], n: number) => {
+      const keep = new Set(ranked.slice(0, n).map((x) => x.l));
       for (const l of all) l.visible = keep.has(l);
-      padsOf.forEach((p, i) => (p.visible = i < slots - keep.size));
+      padsOf.forEach((p, i) => (p.visible = i < n - keep.size));
     };
-    pick(lists.current.point, pads.point, POINT_SLOTS);
-    pick(lists.current.spot, pads.spot, SPOT_SLOTS);
+    apply(lists.current.point, points, pads.point, slots.point);
+    apply(lists.current.spot, spots, pads.spot, slots.spot);
   });
 
   return null;
