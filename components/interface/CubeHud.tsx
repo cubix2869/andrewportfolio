@@ -13,6 +13,23 @@ export function enterCubeMode() {
 
 const exitCubeMode = () => useWorld.getState().setMode('explore');
 
+// after scrolling out of the cube, keep eating that same swipe until it has gone quiet
+let swallowWheelUntil = 0;
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'wheel',
+    (e) => {
+      const now = performance.now();
+      if (now < swallowWheelUntil) {
+        e.preventDefault();
+        // momentum keeps arriving while the fingers are off: extend until it stops
+        swallowWheelUntil = now + 350;
+      }
+    },
+    { passive: false },
+  );
+}
+
 type V = [number, number, number];
 
 /** Rotate a vector by the inverse of quaternion q (world → cube model space). */
@@ -108,11 +125,15 @@ export default function CubeHud() {
         if (m) useCube.getState().turn(m);
       }
     };
-    // double-clicking the background (or Escape, or the close button) leaves puzzle mode. Scrolling
-    // no longer does: a stray trackpad swipe while solving used to drop out of the puzzle and its
-    // momentum then carried the page several sections forward. The page stays put while solving.
+    // scrolling leaves puzzle mode (as do Escape, the close button and double-clicking the
+    // background). The page itself doesn't move on that gesture: the rest of the swipe, including
+    // trackpad momentum, is swallowed so it can't carry the page several sections forward.
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      // a tiny nudge, or a wheel tick right after turning the cube, isn't a request to leave
+      if (Math.abs(e.deltaY) < 4 || performance.now() - live.cubeHitAt < 400) return;
+      swallowWheelUntil = performance.now() + 900;
+      exitCubeMode();
     };
     const onDbl = (e: MouseEvent) => {
       if ((e.target as HTMLElement)?.closest?.('.cube-hud')) return;

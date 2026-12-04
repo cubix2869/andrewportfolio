@@ -1576,3 +1576,51 @@ html.cube-mode .hero .panel {
   70% { opacity: 1; }
   100% { opacity: 0; transform: translate(var(--x), calc(var(--y) + 120px)) rotate(var(--r)) scale(1); }
 }
+
+/* ---------- phone header: a solid strip so text scrolls cleanly under it, with the sections
+   as a swipeable row instead of being hidden ---------- */
+@media (max-width: 560px) {
+  .nav {
+    background: linear-gradient(rgba(11, 14, 21, 0.96) 0%, rgba(11, 14, 21, 0.9) 70%, rgba(11, 14, 21, 0) 100%);
+    gap: 10px;
+  }
+  .nav-tools {
+    flex: 1;
+    min-width: 0;
+    justify-content: flex-end;
+  }
+  .nav-links {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 16px), transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 16px), transparent 100%);
+    padding: 0 12px;
+    gap: 2px;
+  }
+  .nav-links::-webkit-scrollbar {
+    display: none;
+  }
+  .nav-links li,
+  .nav-links .wide {
+    display: block;
+    flex: none;
+  }
+  .nav-links a {
+    font-size: 0.8125rem;
+    padding: 10px 7px;
+    white-space: nowrap;
+  }
+  .nav-links a[aria-current='true']::after {
+    left: 7px;
+    right: 7px;
+  }
+  .nav-tool {
+    flex: none;
+  }
+  .found {
+    display: none;
+  }
+}

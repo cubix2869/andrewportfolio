@@ -597,10 +597,13 @@ function Smartwatch({ reduced }: { reduced: boolean }) {
       <mesh position={[0.135, 0.05, 0]} rotation={[0, 0, Math.PI / 2]} material={mats().titanium}>
         <cylinderGeometry args={[0.022, 0.022, 0.025, 20]} />
       </mesh>
-      {/* strap loop behind the face */}
-      <mesh position={[0, 0, -0.17]} rotation={[Math.PI / 2, 0, 0]} material={L().strap}>
-        <cylinderGeometry args={[0.18, 0.18, 0.2, 48, 1, true]} />
-      </mesh>
+      {/* the strap: only the back half of a loop, so it leaves the top and bottom edges of the case
+          and wraps round behind it (where the wrist would be); nothing passes in front of the screen */}
+      <group position={[0, 0, -0.02]} scale={[1, 0.158, 0.26]}>
+        <mesh rotation={[0, 0, Math.PI / 2]} material={L().strap}>
+          <cylinderGeometry args={[1, 1, 0.2, 64, 1, true, Math.PI / 2, Math.PI]} />
+        </mesh>
+      </group>
     </group>
   );
 }

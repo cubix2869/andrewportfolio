@@ -427,7 +427,7 @@ const MIST_FRAG = /* glsl */ `
     gl_FragColor = vec4(col * a * 0.9, 1.0);
   }
 `;
-const SPARKS = 360;
+const SPARKS = 280;
 const RISE = 0.85; // how fast the light bars travel up, units per second
 const TOP = 2.4; // bars fade out by this height
 
@@ -544,7 +544,7 @@ function Piano() {
         bars.current.push(bar);
         if (bars.current.length > BARS) bars.current.shift();
         held.current.set(e.midi, bar);
-        emit(bar.x, BASE_Y, c, 10 + Math.round(e.velocity * 14), bar.w);
+        emit(bar.x, BASE_Y, c, 8 + Math.round(e.velocity * 11), bar.w);
       } else {
         const b = held.current.get(e.midi);
         if (b && b.end === null) b.end = now;

@@ -606,7 +606,7 @@ function LightPortal({ x, reduced }: { x: number; reduced: boolean }) {
   }, []);
 
   // motes of dust caught in the beam
-  const N = 140;
+  const N = 105;
   const dustGeo = useMemo(() => {
     const p = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) {

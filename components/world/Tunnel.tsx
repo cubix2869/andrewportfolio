@@ -45,7 +45,7 @@ export default function Tunnel({
   sides = 8,
   spacing = 1.7,
   profile = (u) => 2.6 + Math.sin(u * Math.PI) * 0.9,
-  floaters = 36,
+  floaters = 28,
   greeble = true,
   floorY: floorProp = -1.6,
 }: Props & { greeble?: boolean }) {

@@ -67,8 +67,8 @@ export default function World() {
         <Portal key={p.z} z={p.z} accent={p.accent} label={p.label} onEnter={() => goTo(p.target)} />
       ))}
 
-      <Tunnel from={-62} to={-70} colorA="#8E9AAA" colorB="#5CF2C0" sides={6} spacing={1.4} profile={() => 3.1} floaters={16} />
-      <Tunnel from={-100} to={-108} colorA="#5CF2C0" colorB="#CA7CFF" sides={6} spacing={1.4} profile={() => 3.1} floaters={16} />
+      <Tunnel from={-62} to={-70} colorA="#8E9AAA" colorB="#5CF2C0" sides={6} spacing={1.4} profile={() => 3.1} floaters={12} />
+      <Tunnel from={-100} to={-108} colorA="#5CF2C0" colorB="#CA7CFF" sides={6} spacing={1.4} profile={() => 3.1} floaters={12} />
       <ZoneGate center={-84} range={45} skeleton={[[0, -0.5, -84]]}>
         <Lab />
       </ZoneGate>
@@ -78,8 +78,8 @@ export default function World() {
       </ZoneGate>
 
       {/* playground → awards: a twisting passage that narrows, then opens, full of drifting gold */}
-      <Tunnel from={-158} to={-173} colorA="#CA7CFF" colorB="#E3BD5C" sides={8} spacing={1.0} profile={(u) => 3.4 - Math.sin(u * Math.PI) * 1.1} floaters={20} />
-      <Tunnel from={-212} to={-222} colorA="#8E9AAA" colorB="#36F3D6" sides={8} spacing={1.4} profile={() => 3.1} floaters={10} />
+      <Tunnel from={-158} to={-173} colorA="#CA7CFF" colorB="#E3BD5C" sides={8} spacing={1.0} profile={(u) => 3.4 - Math.sin(u * Math.PI) * 1.1} floaters={16} />
+      <Tunnel from={-212} to={-222} colorA="#8E9AAA" colorB="#36F3D6" sides={8} spacing={1.4} profile={() => 3.1} floaters={8} />
       <ZoneGate center={-205} range={50} skeleton={[[0, 0, -188], [0, 0, -202], [0, 0, -232]]}>
         <ArchiveAndContact />
       </ZoneGate>

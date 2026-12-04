@@ -90,6 +90,15 @@ export default function Navigation() {
   // ignore secrets saved by an older version that no longer exist
   const found = allFound.filter((k) => k in SECRETS);
   const ref = useRef<HTMLDivElement>(null);
+  const links = useRef<HTMLUListElement>(null);
+
+  // on a phone the section links are a swipeable row: keep the current one in view
+  useEffect(() => {
+    const row = links.current;
+    const a = row?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!row || !a || row.scrollWidth <= row.clientWidth) return;
+    row.scrollTo({ left: a.offsetLeft - (row.clientWidth - a.offsetWidth) / 2, behavior: 'smooth' });
+  }, [section]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSheet('none');
@@ -130,7 +139,7 @@ export default function Navigation() {
           <span>{person.name}</span>
         </a>
         <div className="nav-tools">
-          <ul className="nav-links">
+          <ul className="nav-links" ref={links}>
             {sections
               .filter((s) => s.id !== 'home')
               .map((s) => (

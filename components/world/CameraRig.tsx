@@ -10,7 +10,13 @@ const BOARD = new THREE.Vector3(FOCUS.chess[0] - 0.05, FOCUS.chess[1] - 0.75, FO
 const PIANO = STATION_IDS.indexOf('piano');
 const KEYS = new THREE.Vector3(FOCUS.piano[0] + 0.35, FOCUS.piano[1] - 0.7, FOCUS.piano[2]);
 const BADMINTON = STATION_IDS.indexOf('badminton');
-const COURT = new THREE.Vector3(FOCUS.badminton[0] + 0.5, FOCUS.badminton[1] - 1.1, FOCUS.badminton[2] - 0.3);
+/** the court's own placement (matches Badminton's root group), so the rally view can line up with it */
+const COURT_ORIGIN = new THREE.Vector3(FOCUS.badminton[0] + 0.5, FOCUS.badminton[1] - 0.85, FOCUS.badminton[2] - 0.3);
+const COURT_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.24, -0.5, 0.06));
+/** while rallying: behind your baseline, looking straight down the court at the opponent */
+const COURT_EYE = new THREE.Vector3(0, 2.3, 4.6).multiplyScalar(0.95).applyQuaternion(COURT_Q);
+const COURT_AIM = new THREE.Vector3(0, 0.1, -0.35).multiplyScalar(0.95).applyQuaternion(COURT_Q).add(COURT_ORIGIN);
+const COURT_RIGHT = new THREE.Vector3(1, 0, 0).applyQuaternion(COURT_Q);
 /** how long after the last key or hit the camera stays leaned in */
 const LINGER = { piano: 5000, badminton: 7000, chess: 45000 };
 import { live, useWorld } from '@/stores/worldStore';
@@ -39,7 +45,13 @@ export default function CameraRig() {
   const chessZoom = useRef(0);
   const pianoZoom = useRef(0);
   const courtZoom = useRef(0);
-  const tmp = useMemo(() => ({ pos: new THREE.Vector3(), tgt: new THREE.Vector3(), right: new THREE.Vector3(), c: new THREE.Color() }), []);
+  const tmp = useMemo(() => ({ pos: new THREE.Vector3(), tgt: new THREE.Vector3(), right: new THREE.Vector3(), c: new THREE.Color(), v: new THREE.Vector3() }), []);
+  // how far back the camera must be for an object of this half-width to fit across the screen
+  const fitDist = (halfW: number) => {
+    const cam = camera as THREE.PerspectiveCamera;
+    const hHalf = Math.atan(Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect);
+    return halfW / Math.tan(hHalf);
+  };
 
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera;
@@ -51,12 +63,20 @@ export default function CameraRig() {
     dt = Math.min(dt, 1 / 20);
     const mode = useWorld.getState().mode;
     if (mode === 'cube') {
-      tmp.pos.set(0, 0.3, narrow ? 12 : 9.8);
+      // on a tall phone screen, back off until the whole cube fits across
+      tmp.pos.set(0, 0.3, Math.max(narrow ? 12 : 9.8, fitDist(3.1)));
       tmp.tgt.set(0, narrow ? -0.9 : -0.55, 0);
     } else {
       const t = stationToT(path, live.station);
       path.cam.getPoint(t, tmp.pos);
       path.look.getPoint(t, tmp.tgt);
+      // the opening cube is wider than a portrait screen at the authored distance: back off to fit
+      const atHome = 1 - THREE.MathUtils.clamp(live.station / 0.6, 0, 1);
+      if (atHome > 0) {
+        const d = tmp.pos.distanceTo(tmp.tgt);
+        const need = fitDist(3.1);
+        if (need > d) tmp.pos.sub(tmp.tgt).multiplyScalar(1 + (need / d - 1) * atHome).add(tmp.tgt);
+      }
       // pointer parallax, relaxed while dragging objects
       if (!live.dragging && !reduced) {
         tmp.right.set(1, 0, 0).applyQuaternion(camera.quaternion);
@@ -100,9 +120,18 @@ export default function CameraRig() {
       courtZoom.current += ((atCourt ? 1 : 0) - courtZoom.current) * ease;
       const cz = courtZoom.current;
       if (cz > 0.001) {
-        tmp.tgt.lerp(COURT, cz * 0.5);
-        tmp.pos.lerp(tmp.tgt, cz * 0.42);
-        tmp.pos.y += cz * 0.5;
+        // head-on from behind your own baseline, backed off until both sidelines and the far
+        // baseline fit; on wide screens the whole view slides left so the court sits clear of the text
+        const vHalf = THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2);
+        const len = COURT_EYE.length();
+        const back = Math.max(1, fitDist(narrow ? 2.2 : 1.6) / len, 2.45 / Math.tan(vHalf) / len);
+        tmp.v.copy(COURT_AIM);
+        if (!narrow) tmp.v.addScaledVector(COURT_RIGHT, -0.85);
+        // on a phone the text sits along the bottom: aim a little lower so the court rides higher
+        else tmp.v.y -= 0.9;
+        tmp.tgt.lerp(tmp.v, cz);
+        tmp.v.addScaledVector(COURT_EYE, back);
+        tmp.pos.lerp(tmp.v, cz);
       }
     }
     const k = first.current ? 1 : 1 - Math.exp(-dt * (mode === 'cube' ? 3.5 : reduced ? 12 : 5));
