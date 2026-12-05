@@ -163,7 +163,10 @@ export const projects: Project[] = [
       'The same idea could work in contact lenses, sweat patches or skin sensors.',
     ],
     tech: ['Python', 'Computer vision', 'AutoCAD', 'Machine learning', 'Kaggle', 'CIELAB'],
-    links: [],
+    links: [
+      { kind: 'demo', label: 'Open the live demo', href: 'https://colorimetric-glucose-monitoring.vercel.app/#/lab' },
+      { kind: 'github', label: 'Code on GitHub', href: 'https://github.com/cubix2869/Colorimetric-Glucose-Monitoring' },
+    ],
     flagship: true,
   },
   {
